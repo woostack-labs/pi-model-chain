@@ -56,7 +56,7 @@
     "@types/node": "26.6.11",
     "oxfmt": "0.82.0",
     "oxlint": "1.96.0",
-    "typebox": "1.4.8",
+    "typebox": "1.4.9",
     "typescript": "7.0.2"
   },
   "peerDependencies": {
