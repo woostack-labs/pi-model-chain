@@ -384,6 +384,9 @@ for (const error of [
   "503 service unavailable",
   '400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}',
   '400 {"type":"error","error":{"type":"invalid_request_error","message":"You have reached your usage limit."}}',
+  '504 {"error":{"message":"Authentication service timeout","type":"AI_APICallError","param":{"statusCode":504,"isRetryable":true}}}',
+  "503 permission service unavailable",
+  '{"error":{"message":"Authentication backend unreachable","param":{"isRetryable":true}}}',
 ]) {
   test(`standalone controller implements bounded sticky recovery: ${error}`, async () => {
     const f = await fixture(error, (pi) => installChain(pi, config(["a", "missing", "b"])));
@@ -412,6 +415,9 @@ for (const error of [
   '400 {"error":{"type":"invalid_request_error","message":"messages: text content blocks must be non-empty"}}',
   "400 invalid_request_error: server overloaded",
   "401 authentication failed: credit balance unavailable",
+  '401 {"error":{"message":"Authentication service timeout","type":"AI_APICallError","param":{"statusCode":401}}}',
+  "authentication failed",
+  "unauthorized",
   "403 permission denied: usage limit exceeded",
   "request cancelled: insufficient_quota",
   "content policy refusal: credit balance unavailable",
