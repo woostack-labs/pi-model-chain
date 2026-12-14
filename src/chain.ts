@@ -39,11 +39,14 @@ interface State {
 function eligible(message: AssistantMessage): boolean {
   if (message.stopReason !== "error" || isContextOverflow(message)) return false;
   const error = message.errorMessage ?? "";
-  // Terminal failures must win over ambiguous gateway text mentioning transient errors.
+  // Cancellations, refusals and explicit client-error statuses stay terminal whatever else the text says.
+  if (/\b(401|403|404|405|422)\b|refusal|content.policy|cancel|abort/i.test(error)) return false;
+  // A transient server status or a provider retry hint outranks auth-like wording, because gateways
+  // report upstream auth-service timeouts as 5xx with "authentication" in the message.
+  const transient = /\b(?:500|502|503|504|520|524)\b|"isRetryable"\s*:\s*true/i.test(error);
   if (
-    /\b(401|403|404|405|422)\b|unauthori[sz]ed|authentication|permission|access.denied|forbidden|refusal|content.policy|cancel|abort/i.test(
-      error,
-    )
+    !transient &&
+    /unauthori[sz]ed|authentication|permission|access.denied|forbidden/i.test(error)
   )
     return false;
   // Providers can report credit/usage exhaustion in a 400 invalid_request_error envelope.
@@ -55,6 +58,7 @@ function eligible(message: AssistantMessage): boolean {
     return true;
   if (/\b400\b|invalid.request/i.test(error)) return false;
   return (
+    transient ||
     isRetryableAssistantError(message) ||
     /connection reset|socket hang up|premature close|interrupted stream|network error/i.test(error)
   );

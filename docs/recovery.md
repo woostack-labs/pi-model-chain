@@ -6,7 +6,10 @@ Which failures move a chain to its next target, how retries are counted, and wha
   interrupted connections/streams, and recognized quota/billing/credit-limit
   errors. Error text is provider-dependent; unrecognized failures stop instead
   of guessing. Authentication/permission failures, invalid requests, refusals,
-  cancellation and tool failures do not trigger fallback.
+  cancellation and tool failures do not trigger fallback. A transient server status
+  (500, 502, 503, 504, 520, 524) or a provider `isRetryable: true` hint stays eligible
+  even when the message mentions authentication or permission, such as a 504
+  "Authentication service timeout"; 401/403 stay terminal.
 - **Exact retry budget:** state tracks failures by physical target, not Pi's
   native retry counter. Each target gets one initial attempt plus two retries
   regardless of `retry.enabled` or `retry.maxRetries`. Before a native retry
