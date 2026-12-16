@@ -6,7 +6,7 @@ import test from "node:test";
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { installChain } from "../src/chain.ts";
-import { stepCompaction } from "../src/compaction.ts";
+import { stepReserveTokens } from "../src/compaction.ts";
 import { parseConfig } from "../src/config.ts";
 import { fixture } from "./sdk-fixture.ts";
 
@@ -82,7 +82,7 @@ async function compacting(
   return { ...f, prompt, ran, cancelled, errors, executions: () => executions };
 }
 
-test("per-step compaction settings: step entry, then chain entry, then Pi settings, per key", async (t) => {
+test("per-step reserveTokens: step entry, then chain entry, then Pi settings; project wins", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "chain-compaction-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const agentDir = join(dir, "agent");
@@ -95,8 +95,8 @@ test("per-step compaction settings: step entry, then chain entry, then Pi settin
       compaction: {
         reserveTokens: 50_000,
         modelOverrides: {
-          "chain/work": { reserveTokens: 700_000, keepRecentTokens: 40_000 },
-          "openai-codex/gpt-sol": { reserveTokens: 200_000, keepRecentTokens: 30_000 },
+          "chain/work": { reserveTokens: 700_000 },
+          "openai-codex/gpt-sol": { reserveTokens: 200_000 },
           "anthropic/claude-opus": { reserveTokens: 700_000 },
         },
       },
@@ -111,35 +111,15 @@ test("per-step compaction settings: step entry, then chain entry, then Pi settin
   const settings = SettingsManager.create(cwd, agentDir).getSettings();
   const step = (provider: string, model: string) => ({ provider, model });
 
-  // The step's own entry wins; a missing key falls through to the chain entry.
-  assert.deepEqual(stepCompaction(settings, step("openai-codex", "gpt-sol"), "work"), {
-    enabled: true,
-    reserveTokens: 200_000,
-    keepRecentTokens: 30_000,
-  });
-  // Project settings win over global ones per key, as for any Pi setting.
-  assert.deepEqual(stepCompaction(settings, step("anthropic", "claude-opus"), "work"), {
-    enabled: true,
-    reserveTokens: 800_000,
-    keepRecentTokens: 40_000,
-  });
+  // The step's own entry wins.
+  assert.equal(stepReserveTokens(settings, step("openai-codex", "gpt-sol"), "work"), 200_000);
+  // A project value wins over the global one, as for any Pi setting.
+  assert.equal(stepReserveTokens(settings, step("anthropic", "claude-opus"), "work"), 800_000);
   // A step without an entry uses the chain entry.
-  assert.deepEqual(stepCompaction(settings, step("openai", "gpt-other"), "work"), {
-    enabled: true,
-    reserveTokens: 700_000,
-    keepRecentTokens: 40_000,
-  });
-  // Without either entry: Pi's ordinary compaction settings, then its defaults.
-  assert.deepEqual(stepCompaction(settings, step("openai", "gpt-other"), "other"), {
-    enabled: true,
-    reserveTokens: 50_000,
-    keepRecentTokens: 20_000,
-  });
-  assert.deepEqual(stepCompaction({}, step("openai", "gpt-other"), "other"), {
-    enabled: true,
-    reserveTokens: 16_384,
-    keepRecentTokens: 20_000,
-  });
+  assert.equal(stepReserveTokens(settings, step("openai", "gpt-other"), "work"), 700_000);
+  // Without either entry: Pi's ordinary compaction setting, then its default.
+  assert.equal(stepReserveTokens(settings, step("openai", "gpt-other"), "other"), 50_000);
+  assert.equal(stepReserveTokens({}, step("openai", "gpt-other"), "other"), 16_384);
 });
 
 test("a mid-session fallback does not compact on every turn", async () => {

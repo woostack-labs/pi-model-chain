@@ -11,12 +11,11 @@ import {
 } from "@earendil-works/pi-ai";
 import {
   convertToLlm,
-  shouldCompact,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { readCatalog } from "./catalog.ts";
-import { stepCompaction } from "./compaction.ts";
+import { stepReserveTokens } from "./compaction.ts";
 import { DEFAULT_PROBE_INTERVAL_MINUTES, fingerprint, identity, type Config } from "./config.ts";
 import { createChainManager, type ManagerDeps } from "./manager.ts";
 import { formatFooterStatus, formatStatus, RETRIES, type ChainView } from "./status.ts";
@@ -579,9 +578,8 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
     const step = config.chains[chain][state.probing ? 0 : state.index];
     const model = ctx.modelRegistry.find(step.provider, step.model);
     if (!model || !(model.contextWindow > 0)) return;
-    const settings = stepCompaction(pi.getSettings(), step, chain);
-    if (!shouldCompact(event.preparation.tokensBefore, model.contextWindow, settings))
-      return { cancel: true };
+    const reserve = stepReserveTokens(pi.getSettings(), step, chain);
+    if (event.preparation.tokensBefore <= model.contextWindow - reserve) return { cancel: true };
   });
   pi.on("session_shutdown", (_event, ctx) => {
     syncBoundaryHooks(undefined);

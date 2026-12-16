@@ -42,12 +42,12 @@ than skipping to another provider.
 Compaction settings live in Pi's `settings.json`, not in `model-chain.json`. Under a
 chain, Pi decides threshold compaction with the `compaction.modelOverrides` entry for
 `chain/<name>` and the context window of the model the turn is routed to. Before a
-threshold compaction runs, the extension resolves the routed step's own settings. For
-each of `reserveTokens` and `keepRecentTokens`, it takes the first value from:
+threshold compaction runs, the extension resolves the routed step's own `reserveTokens`,
+taking the first value from:
 
 1. `compaction.modelOverrides["<provider>/<model>"]` for the routed step (step 1 during a probe);
 2. `compaction.modelOverrides["chain/<name>"]`;
-3. Pi's ordinary `compaction.reserveTokens` / `compaction.keepRecentTokens`, then Pi's defaults.
+3. Pi's ordinary `compaction.reserveTokens`, then Pi's default.
 
 Pi merges project settings over global ones per key, and the extension reads that merged
 view, so a project value still wins for the same key. If the context is still below the

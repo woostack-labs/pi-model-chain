@@ -89,7 +89,7 @@ Pi reads `compaction.modelOverrides` in `settings.json` for the selected model, 
 }
 ```
 
-For each setting, the routed step's entry wins, then the `chain/<name>` entry, then Pi's ordinary `compaction` settings and defaults. Project settings still win over global ones per setting. Three limits come from Pi itself:
+For `reserveTokens`, the routed step's entry wins, then the `chain/<name>` entry, then Pi's ordinary `compaction.reserveTokens` and default. Project settings still win over global ones. Three limits come from Pi itself:
 
 - **The `chain/<name>` entry must carry the largest `reserveTokens` of any step.** Pi only starts a compaction as early as that entry allows. The extension can cancel a compaction a step does not need yet, but it cannot start one earlier.
 - **A project setting that overrides a step's model needs its own `chain/<name>` entry too.** If a project sets `reserveTokens: 800000` for step 1, also set at least `800000` on `chain/work` in that project.
