@@ -846,29 +846,39 @@ test("reset affects only its branch; tree navigation restores primary versus bac
   }
 });
 
-test("configuration changes cannot remap a persisted route without reset", async () => {
+test("a changed chain never remaps a persisted route: its next turn starts at step 1", async () => {
   let policy = config();
   const f = await fixture("insufficient_quota", (pi) => installChain(pi, policy));
   try {
     await f.session.setModel(f.runtime.getModel("chain", "probe")!);
     await f.session.prompt("fall back");
+    assert.deepEqual(f.calls, ["a", "a", "a", "b"]);
+    // Step 2 was `b`; under the new steps index 1 is `a`, which must not be reused.
     policy = config(["b", "a"]);
     await f.session.reload();
-    await f.session.prompt("must require reset");
-    assert.equal(f.calls.length, 4);
-    assert.ok(JSON.stringify(f.session.state.messages).includes("chain changed"));
     await f.session.prompt("/chain-status");
     assert.equal(f.calls.length, 4);
     const status = f.session.sessionManager
       .getBranch()
       .findLast((e) => e.type === "custom_message" && e.customType === "model-chain.status");
     assert.ok(status?.type === "custom_message");
-    assert.match(String(status.content), /changed · reset required/);
-    assert.match(String(status.content), /Problem: Model chain changed; manual reset required/);
-    await f.session.prompt("/chain-reset");
-    assert.equal(f.calls.length, 4);
-    await f.session.prompt("new primary");
+    assert.match(String(status.content), /changed · restarts at step 1/);
+    assert.doesNotMatch(String(status.content), /Problem:/);
+    await f.session.prompt("new primary without a manual reset");
     assert.deepEqual(f.calls, ["a", "a", "a", "b", "b"]);
+    const notices = f.session.sessionManager
+      .getBranch()
+      .filter((e) => e.type === "custom" && e.customType === "model-chain.warning")
+      .map((e) => (e.type === "custom" ? (e.data as { warning: string }).warning : ""));
+    assert.deepEqual(notices, ["Chain probe changed; reset to step 1"]);
+    await f.session.prompt("no second notice");
+    assert.equal(f.calls.length, 6);
+    assert.equal(
+      f.session.sessionManager
+        .getBranch()
+        .filter((e) => e.type === "custom" && e.customType === "model-chain.warning").length,
+      1,
+    );
   } finally {
     await f.close();
   }

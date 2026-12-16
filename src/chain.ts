@@ -138,6 +138,17 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
       );
     return entry?.type === "custom" ? (entry.data as State) : undefined;
   };
+  /** The branch's saved state for the chain was made for different steps than it has now. */
+  function stale(ctx: ExtensionContext, chain: string): boolean {
+    const state = persisted(ctx, chain);
+    return (
+      !!state &&
+      (state.fingerprint !== fingerprint(config.chains[chain]) ||
+        !config.chains[chain][state.index] ||
+        state.target !== identity(config.chains[chain][state.index]))
+    );
+  }
+  /** Read the branch's state; state saved for other steps reads as fresh unless `allowMismatch`. */
   function read(ctx: ExtensionContext, chain: string, allowMismatch = false): State {
     const state = persisted(ctx, chain);
     if (!state) return fresh(chain);
@@ -158,13 +169,8 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
       (state.probeTurn !== undefined && typeof state.probeTurn !== "string")
     )
       throw new Error("Invalid persisted chain state; manual reset required");
-    if (
-      !allowMismatch &&
-      (state.fingerprint !== fingerprint(config.chains[chain]) ||
-        !config.chains[chain][state.index] ||
-        state.target !== identity(config.chains[chain][state.index]))
-    )
-      throw new Error("Model chain changed; manual reset required");
+    // Never reinterpret an old step index against new steps: a changed chain starts again.
+    if (!allowMismatch && stale(ctx, chain)) return fresh(chain);
     return state;
   }
   const save = (state: State) => pi.appendEntry(ENTRY, state);
@@ -258,6 +264,13 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
         const targets = config.chains[chain];
         if (!targets) throw new Error(`Chain ${chain} is no longer configured`);
         validate(ctx, chain);
+        if (request.reason !== "direct" && stale(ctx, chain)) {
+          // The saved state is replaced by the fresh state this request saves below.
+          const notice = `Chain ${chain} changed; reset to step 1`;
+          pi.appendEntry("model-chain.warning", { chain, warning: notice });
+          if (ctx.hasUI) ctx.ui.notify(notice, "info");
+          else console.warn(notice);
+        }
         let state = read(ctx, chain);
         if (state.exhausted) {
           // The next turn after exhaustion tries each step once, in order, from step 1.
@@ -591,7 +604,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
     if (persisted(ctx, chain))
       try {
         state = read(ctx, chain, true);
-        read(ctx, chain); // throws when the chain's targets changed since the state was saved
+        changed = stale(ctx, chain);
       } catch {
         changed = true;
       }
@@ -733,5 +746,5 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
       );
     },
   });
-  return { apply };
+  return { apply, current: () => config };
 }

@@ -82,7 +82,7 @@ test("status text is readable, marks each step and never dumps JSON", () => {
   const exhausted = { ...view, state: { ...view.state, index: 1, exhausted: true, skipped: [] } };
   assert.deepEqual(stepMarks(exhausted), ["done", "exhausted"]);
   assert.ok(badges(exhausted).includes("exhausted · next turn tries each step"));
-  assert.ok(badges({ ...view, changed: true }).includes("changed · reset required"));
+  assert.ok(badges({ ...view, changed: true }).includes("changed · restarts at step 1"));
   assert.match(formatStatus({ chains: [] })[0], /No chains configured/);
   assert.match(formatStatus({ chains: ["work"], problem: "boom" }).join("\n"), /Problem: boom/);
   assert.match(
@@ -136,7 +136,7 @@ test("status text is readable, marks each step and never dumps JSON", () => {
   );
   assert.equal(
     formatFooterStatus({ name: "Default", targets: work.chains.work, changed: true }),
-    "Chain-Default (changed · reset required)",
+    "Chain-Default (changed · restarts at step 1)",
   );
 });
 

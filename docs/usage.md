@@ -27,8 +27,7 @@ The full setup walkthrough, the retry settings that matter, and how status and r
    routing is never inferred from your credentials or catalogue. Choose only
    destinations you permit to receive that data.
 
-3. Select **`chain/work`** in `/chain` or `/model` (after `/reload` if you edited the
-   file by hand). In print mode, use `pi --model chain/work -p 'your request'`.
+3. Select **`chain/work`** in `/chain` or `/model`. In print mode, use `pi --model chain/work -p 'your request'`.
    No `settings.json` changes are required: chains work with Pi's default retry settings
    and any `retry.enabled` or `retry.maxRetries` configuration. `retry.baseDelayMs` and
    `retry.maxAgentDelayMs` control backoff timing (defaults are 2-second exponential
@@ -50,7 +49,14 @@ The full setup walkthrough, the retry settings that matter, and how status and r
    the current branch** to its first available authorized target right away. Reset does not
    send a model request, clear conversation history or reset other sessions.
 
-Hand edits to the config file take effect on reload; `/chain` saves take effect
-immediately. If an existing chain changes, its persisted fingerprint prevents silently
-reinterpreting an old index: the chain shows `changed · reset required` until you
-reset it after reviewing the new destinations.
+Edits to the config file reach running Pi sessions within a few seconds, without `/reload`
+or a restart; `/chain` saves take effect immediately. A new chain can be selected straight
+away and a deleted one disappears from `/model`. A turn that is already running finishes on
+the steps it started with; the new file applies once it settles. If the edited file is not
+valid JSON or fails validation, Pi keeps the last valid chains and warns once for that
+version of the file.
+
+If an existing chain's steps change, a session never reinterprets its saved step index
+against the new steps. The chain shows `changed · restarts at step 1` and its next turn
+starts again at the new step 1, with a one-line `Chain <name> changed; reset to step 1`
+notice in the session.

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { installChain } from "./chain.ts";
+import { reloadOnChange } from "./reload.ts";
 import { readConfigFile } from "./store.ts";
 
 export default async function modelChain(pi: ExtensionAPI) {
@@ -12,5 +13,6 @@ export default async function modelChain(pi: ExtensionAPI) {
   } catch (error) {
     throw new Error(`Cannot load ${path}: ${String(error)}`);
   }
-  installChain(pi, config, { path });
+  // Hand edits to the file reach a running Pi without a restart.
+  reloadOnChange(pi, path, installChain(pi, config, { path }));
 }
