@@ -14,7 +14,8 @@ _The `/chain` overlay and model picker, rendered from the production components 
 Pi's own retries try the same model again. When a provider is down or your credit runs out, you have to notice and switch models yourself. A chain does that switch for you:
 
 - Each model in the chain gets one attempt and two retries. If all three fail with a provider outage, a dropped connection or a quota or credit error, Pi moves to the next model.
-- A backup that works stays selected for later turns until you run `/chain-reset`.
+- A backup that works stays selected for later turns. Once an hour (you can change the interval), the chain sends one request to the first model again and goes back to it if it answers. A failed check costs one call, and the backup answers that turn.
+- If every model in the chain fails, the next turn tries each model once, in order, with no retries. The first one that answers takes over, so a turn while everything is down costs one failed call per model. `/chain-reset` goes back to the first model straight away.
 - Pi only moves to the models you listed, in your order. Logging in to a provider never adds it to a chain.
 - Login, permission and bad-request errors, refusals and cancellations stop the chain. Pi doesn't hop to another provider to get around them.
 - Each session remembers where its chain is, even after `/reload`, a resumed session or compaction.
@@ -64,9 +65,11 @@ Pi answers with the first model. If that model fails three times in a row with a
 
 ```text
 /chain         # create, edit, select and delete chains
-/chain-status  # show each step, the retries used and any warnings
+/chain-status  # show the current step, the retries used, the next first-model check and any warnings
 /chain-reset   # go back to the first model in the selected chain
 ```
+
+To check the first model every 30 minutes instead of every hour, add `"probeIntervalMinutes": 30` next to `"version"` ([configuration reference](docs/configuration.md)).
 
 The [usage guide](docs/usage.md) covers the full setup, including the retry settings to leave alone.
 

@@ -199,7 +199,7 @@ export function createChainManager(
     // Saving and the re-read both run under `busy`, so keys never act on a stale snapshot and a
     // failed re-read becomes a notice instead of an unhandled rejection.
     run(async () => {
-      await deps.save({ version: 1, chains }, snapshot.raw);
+      await deps.save({ ...snapshot.config, chains }, snapshot.raw);
       draft = undefined;
       mode = "list";
       search.setValue("");
@@ -410,7 +410,7 @@ export function createChainManager(
             const chains = { ...snapshot.config.chains };
             delete chains[view.name];
             run(async () => {
-              await deps.save({ version: 1, chains }, snapshot.raw);
+              await deps.save({ ...snapshot.config, chains }, snapshot.raw);
               await reload(`Deleted ${view.name}`);
             });
           }

@@ -32,12 +32,33 @@ Which failures move a chain to its next target, how retries are counted, and wha
   capabilities. Pi still owns native image preparation and context compaction;
   the extension does not truncate messages to force a fallback to fit. Context
   overflow remains Pi's native recovery, not a fallback-eligible failure.
+- **Returning to step 1:** on a later step, the first turn after the probe interval
+  (`probeIntervalMinutes`, default 60) since the switch or the last probe sends one
+  request to step 1. The probe can run on the user request or, if the interval ends
+  during the turn, on a tool-loop continuation, but at most once per user message. A
+  probe runs only while the current step has no failures in progress. If step 1 answers, the chain stays on step 1. If it fails, the failed draft
+  is omitted from the context and the current step answers the same turn with no
+  backoff of its own (Pi's native retry may still apply its delay) and without spending
+  any of its retries, so each probe costs at most one failed call. Neither the request that
+  hands a failed probe back nor later tool rounds probe again in that turn, so
+  `probeIntervalMinutes: 0` probes once per user message. A step 1 that is
+  missing, unauthenticated or cannot take the conversation's images is not called; the
+  interval restarts. A terminal probe failure (for example 401) stops the turn like any
+  terminal failure; the chain stays on its current step.
 - **Persistence:** branch-local custom entries store target identity, a chain
-  fingerprint, failure count, skips and the exhaustion latch. State survives
+  fingerprint, failure count, skips, the exhaustion state and the time of the last
+  switch or probe. A chain state saved by an earlier version without that time
+  probes step 1 on its next turn. State survives
   reload, resume, compaction and tree navigation. Sessions and chains do not share
   a health cache. Selecting a physical model suspends this controller.
-- **Exhaustion:** no wraparound or provider calls on later requests until manual
-  reset. Status retains the final attempted target and failure count.
+- **Exhaustion:** when every step has failed, the turn ends. The next user turn tries
+  each step once, in order from step 1, with no retries and no extension backoff
+  (Pi's native retry may still apply its delay). Each failed draft is omitted from the
+  context. The first step that answers becomes the current step with its normal
+  retry budget, and the turn continues on it. If every step fails again, the chain
+  stays exhausted, so a turn while every provider is down costs at most one failed
+  call per step. Retries and continuations inside an exhausted turn send no further
+  calls. Status retains the final attempted target and failure count.
 - **Direct requests:** compaction/summary and third-party direct registry calls use
   the active target read-only. They do not retry/advance the chain, initialize its
   state, or modify its counters. An unavailable active target stops a direct call.

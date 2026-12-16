@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { recoveryProbe } from "./recovery-probe.ts";
+import { fixture } from "./sdk-fixture.ts";
 import { Type } from "typebox";
 import { installChain } from "../src/chain.ts";
 import { parseConfig } from "../src/config.ts";
@@ -25,168 +26,6 @@ import {
   type ExtensionContext,
   type ProviderConfig,
 } from "@earendil-works/pi-coding-agent";
-
-async function fixture(
-  error: string | ((attempt: number) => string),
-  observe: (pi: ExtensionAPI) => void,
-  script?: (attempt: number) => "tool" | "partial" | "success" | "error" | "length",
-) {
-  const dir = await mkdtemp(join(tmpdir(), "chain-sdk-"));
-  const settings = SettingsManager.inMemory({
-    compaction: { enabled: false },
-    retry: { enabled: true, maxRetries: 2, baseDelayMs: 1, provider: { maxRetries: 0 } },
-  });
-  const runtime = await ModelRuntime.create({
-    authPath: join(dir, "auth.json"),
-    modelsPath: null,
-    refreshOnCreate: false,
-  });
-  const calls: string[] = [];
-  const projections: unknown[] = [];
-  const dispatches: Array<{ provider: string; model: string; effort: string | undefined }> = [];
-  const provider: ProviderConfig = {
-    api: "openai-completions",
-    apiKey: "fixture-not-a-secret",
-    baseUrl: "https://invalid.example",
-    models: ["a", "b"].map((id) => ({
-      id,
-      name: id,
-      reasoning: false,
-      input: ["text"],
-      contextWindow: 128000,
-      maxTokens: 1024,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    })),
-    streamSimple(model, context, options) {
-      calls.push(model.id);
-      dispatches.push({ provider: model.provider, model: model.id, effort: options?.reasoning });
-      projections.push(structuredClone(context.messages));
-      const stream = createAssistantMessageEventStream();
-      const step = script?.(calls.length);
-      const failed = step ? step === "error" || step === "partial" : model.id === "a";
-      const message: AssistantMessage = {
-        role: "assistant",
-        api: model.api,
-        provider: model.provider,
-        model: model.id,
-        timestamp: Date.now(),
-        content: [{ type: "text", text: failed ? "abandoned draft" : "recovered" }],
-        stopReason: failed ? "error" : "stop",
-        ...(failed
-          ? { errorMessage: typeof error === "string" ? error : error(calls.length) }
-          : {}),
-        usage: {
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 0,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-      };
-      if (step === "tool" || step === "partial") {
-        message.content.push({
-          type: "toolCall",
-          id: `call-${calls.length}`,
-          name: "counter",
-          arguments: {},
-        });
-        if (step === "tool") message.stopReason = "toolUse";
-      }
-      if (step === "length") {
-        message.stopReason = "length";
-        message.usage.output = 1;
-        message.usage.totalTokens = 1;
-      }
-      stream.push({ type: "start", partial: message });
-      stream.push({ type: "text_start", contentIndex: 0, partial: message });
-      stream.push({
-        type: "text_delta",
-        contentIndex: 0,
-        delta: failed ? "abandoned draft" : "recovered",
-        partial: message,
-      });
-      stream.push({
-        type: "text_end",
-        contentIndex: 0,
-        content: message.content[0].type === "text" ? message.content[0].text : "",
-        partial: message,
-      });
-      if (step === "tool" || step === "partial") {
-        stream.push({ type: "toolcall_start", contentIndex: 1, partial: message });
-        stream.push({
-          type: "toolcall_delta",
-          contentIndex: 1,
-          delta: step === "partial" ? "{" : "{}",
-          partial: message,
-        });
-        if (step === "tool")
-          stream.push({
-            type: "toolcall_end",
-            contentIndex: 1,
-            toolCall: {
-              type: "toolCall",
-              id: `call-${calls.length}`,
-              name: "counter",
-              arguments: {},
-            },
-            partial: message,
-          });
-      }
-      if (failed) stream.push({ type: "error", reason: "error", error: message });
-      else
-        stream.push({
-          type: "done",
-          reason:
-            message.stopReason === "toolUse"
-              ? "toolUse"
-              : message.stopReason === "length"
-                ? "length"
-                : "stop",
-          message,
-        });
-      stream.end();
-      return stream;
-    },
-  };
-  runtime.registerProvider("fixture", provider);
-  const loader = new DefaultResourceLoader({
-    cwd: dir,
-    agentDir: dir,
-    settingsManager: settings,
-    noExtensions: true,
-    noSkills: true,
-    noThemes: true,
-    noPromptTemplates: true,
-    noContextFiles: true,
-    extensionFactories: [observe],
-  });
-  await loader.reload();
-  const { session } = await createAgentSession({
-    cwd: dir,
-    agentDir: dir,
-    modelRuntime: runtime,
-    model: runtime.getModel("fixture", "a")!,
-    resourceLoader: loader,
-    settingsManager: settings,
-    sessionManager: SessionManager.create(dir, join(dir, "sessions")),
-    tools: ["counter"],
-  });
-  return {
-    session,
-    calls,
-    dispatches,
-    provider,
-    projections,
-    settings,
-    runtime,
-    dir,
-    async close() {
-      session.dispose();
-      await rm(dir, { recursive: true, force: true });
-    },
-  };
-}
 
 test("public boundary can omit quota failure and continue without a fake user message", async () => {
   let boundaries = 0;
@@ -434,18 +273,18 @@ for (const error of [
   });
 }
 
-test("chain exhaustion is latched; reset sends no call", async () => {
+test("an exhausted chain tries each step once on the next turn; reset sends no call", async () => {
   const f = await fixture("insufficient_quota", (pi) => installChain(pi, config(["a"])));
   try {
     await f.session.setModel(f.runtime.getModel("chain", "probe")!);
     await f.session.prompt("exhaust");
     assert.deepEqual(f.calls, ["a", "a", "a"]);
-    await f.session.prompt("must not wrap");
-    assert.equal(f.calls.length, 3);
+    await f.session.prompt("next turn tries each step once");
+    assert.equal(f.calls.length, 4);
     await f.session.prompt("/chain-reset");
-    assert.equal(f.calls.length, 3);
-    await f.session.prompt("try again");
-    assert.equal(f.calls.length, 6);
+    assert.equal(f.calls.length, 4);
+    await f.session.prompt("full budget after reset");
+    assert.equal(f.calls.length, 7);
   } finally {
     await f.close();
   }
@@ -551,8 +390,8 @@ for (const errors of [
       await f.session.setModel(f.runtime.getModel("chain", "probe")!);
       await f.session.prompt("exhaust every target");
       assert.deepEqual(f.calls, ["a", "a", "a", "b", "b", "b"]);
-      await f.session.prompt("must remain exhausted");
-      assert.equal(f.calls.length, 6);
+      await f.session.prompt("one attempt per step");
+      assert.deepEqual(f.calls.slice(6), ["a", "b"]);
       const raw = f.session.sessionManager
         .getBranch()
         .filter((e) => e.type === "message" && e.message.role === "assistant");
@@ -563,7 +402,7 @@ for (const errors of [
             e.message.role === "assistant" &&
             e.message.provider === "fixture",
         ).length,
-        6,
+        8,
       );
     } finally {
       await f.close();
@@ -873,8 +712,8 @@ for (const retry of [
         await exhausted.session.setModel(exhausted.runtime.getModel("chain", "probe")!);
         await exhausted.session.prompt("exhaust");
         assert.deepEqual(exhausted.calls, ["a", "a", "a", "b", "b", "b"]);
-        await exhausted.session.prompt("remain exhausted");
-        assert.equal(exhausted.calls.length, 6);
+        await exhausted.session.prompt("one attempt per step");
+        assert.deepEqual(exhausted.calls.slice(6), ["a", "b"]);
       } finally {
         await exhausted.close();
       }
@@ -1118,23 +957,30 @@ test("persisted backup is restored by a newly constructed SDK session", async ()
   }
 });
 
-test("all missing backups latch exhaustion without corrupting target identity", async () => {
+test("all missing backups exhaust without corrupting target identity; the next turn tries each step once", async () => {
   const f = await fixture(
     (attempt) => (attempt === 1 ? "insufficient_quota" : "503 service unavailable"),
     (pi) => installChain(pi, config(["a", "missing"])),
   );
-  try {
-    await f.session.setModel(f.runtime.getModel("chain", "probe")!);
-    await f.session.prompt("exhaust then skip");
-    assert.deepEqual(f.calls, ["a", "a", "a"]);
+  const last = () => {
     const state = f.session.sessionManager
       .getBranch()
       .findLast((e) => e.type === "custom" && e.customType === "model-chain.state.v1");
     assert.ok(state?.type === "custom");
-    assert.equal((state.data as { failures: number }).failures, 3);
-    await f.session.prompt("remain exhausted");
-    assert.equal(f.calls.length, 3);
-    assert.ok(JSON.stringify(f.session.state.messages).includes("chain exhausted"));
+    return state.data as { failures: number; target: string; exhausted: boolean };
+  };
+  try {
+    await f.session.setModel(f.runtime.getModel("chain", "probe")!);
+    await f.session.prompt("exhaust then skip");
+    assert.deepEqual(f.calls, ["a", "a", "a"]);
+    assert.equal(last().failures, 3);
+    assert.equal(last().target, "fixture/a:off");
+    assert.equal(last().exhausted, true);
+    await f.session.prompt("one attempt per step");
+    assert.deepEqual(f.calls, ["a", "a", "a", "a"]);
+    assert.equal(last().exhausted, true);
+    assert.equal(last().failures, 3);
+    assert.equal(last().target, "fixture/a:off");
     assert.ok(!JSON.stringify(f.session.state.messages).includes("chain changed"));
   } finally {
     await f.close();
