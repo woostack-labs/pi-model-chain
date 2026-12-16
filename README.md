@@ -73,21 +73,45 @@ To check the first model every 30 minutes instead of every hour, add `"probeInte
 
 The [usage guide](docs/usage.md) covers the full setup, including the retry settings to leave alone.
 
+### Compaction per step
+
+Pi reads `compaction.modelOverrides` in `settings.json` for the selected model, which under a chain is `chain/<name>`, and applies it to every step. The chain extension also checks the entry for the step a turn is routed to, so each step can compact at its own point. Say step 1 has a 1M-token window and step 2 a 500K window, and both should compact at about 300k tokens:
+
+```json
+{
+  "compaction": {
+    "modelOverrides": {
+      "chain/work": { "reserveTokens": 700000 },
+      "anthropic/claude-sonnet-4-5": { "reserveTokens": 700000 },
+      "openai/gpt-4.1": { "reserveTokens": 200000 }
+    }
+  }
+}
+```
+
+For `reserveTokens`, the routed step's entry wins, then the `chain/<name>` entry, then Pi's ordinary `compaction.reserveTokens` and default. Project settings still win over global ones. Three limits come from Pi itself:
+
+- **The `chain/<name>` entry must carry the largest `reserveTokens` of any step.** Pi only starts a compaction as early as that entry allows. The extension can cancel a compaction a step does not need yet, but it cannot start one earlier.
+- **A project setting that overrides a step's model needs its own `chain/<name>` entry too.** If a project sets `reserveTokens: 800000` for step 1, also set at least `800000` on `chain/work` in that project.
+- **`keepRecentTokens` per step is not supported.** Pi always uses the `chain/<name>` entry's value, or its own setting.
+
+While the chain-wide threshold is lower than the step's, Pi starts a compaction that the extension cancels. In interactive mode, this shows `Auto-compaction cancelled` in the status line. [Configuration](docs/configuration.md#compaction-per-step) has the details.
+
 ## Documentation
 
-| Topic                                                                                     | What it covers                                                   |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [Using model chains](docs/usage.md)                                                       | Full setup, retry settings, status, reset and changed chains     |
-| [Manage chains with /chain](docs/chain-manager.md)                                        | The overlay, its keys, the model picker and saving               |
-| [Configuration reference](docs/configuration.md)                                          | Every field in `model-chain.json` and how model scopes apply     |
-| [Recovery and safety](docs/recovery.md)                                                   | Which failures switch models, retry counting, cost and tool runs |
-| [Troubleshooting](docs/troubleshooting.md)                                                | Common problems and how to fix them                              |
-| [Installation and updates](docs/installation.md)                                          | Host support, install sources, updates, pinning and rollback     |
-| [Coexistence with pi-subagents](docs/coexistence.md)                                      | Running both extensions together                                 |
-| [Local development](docs/development.md)                                                  | Checks, tests and the package test                               |
-| [Releases](docs/releases.md) and [changelog](CHANGELOG.md)                                | Publishing process and user-facing changes                       |
-| [Security policy](SECURITY.md)                                                            | Reporting vulnerabilities and trust boundaries                   |
-| [Contribution rules](https://github.com/woostack-labs/pi-model-chain/blob/main/AGENTS.md) | PR titles and changelog policy                                   |
+| Topic                                                                                     | What it covers                                                          |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| [Using model chains](docs/usage.md)                                                       | Full setup, retry settings, status, reset and changed chains            |
+| [Manage chains with /chain](docs/chain-manager.md)                                        | The overlay, its keys, the model picker and saving                      |
+| [Configuration reference](docs/configuration.md)                                          | Every field in `model-chain.json`, model scopes and compaction per step |
+| [Recovery and safety](docs/recovery.md)                                                   | Which failures switch models, retry counting, cost and tool runs        |
+| [Troubleshooting](docs/troubleshooting.md)                                                | Common problems and how to fix them                                     |
+| [Installation and updates](docs/installation.md)                                          | Host support, install sources, updates, pinning and rollback            |
+| [Coexistence with pi-subagents](docs/coexistence.md)                                      | Running both extensions together                                        |
+| [Local development](docs/development.md)                                                  | Checks, tests and the package test                                      |
+| [Releases](docs/releases.md) and [changelog](CHANGELOG.md)                                | Publishing process and user-facing changes                              |
+| [Security policy](SECURITY.md)                                                            | Reporting vulnerabilities and trust boundaries                          |
+| [Contribution rules](https://github.com/woostack-labs/pi-model-chain/blob/main/AGENTS.md) | PR titles and changelog policy                                          |
 
 ## License
 

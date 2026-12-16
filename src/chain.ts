@@ -15,6 +15,7 @@ import {
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { readCatalog } from "./catalog.ts";
+import { stepReserveTokens } from "./compaction.ts";
 import { DEFAULT_PROBE_INTERVAL_MINUTES, fingerprint, identity, type Config } from "./config.ts";
 import { createChainManager, type ManagerDeps } from "./manager.ts";
 import { formatFooterStatus, formatStatus, RETRIES, type ChainView } from "./status.ts";
@@ -562,6 +563,23 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
   pi.on("session_tree", (_event, ctx) => {
     syncBoundaryHooks(ctx.model);
     syncStatus(ctx);
+  });
+  // Pi decides threshold compaction under a chain with the chain/<name> compaction settings and
+  // the routed model's window. Cancel one that the routed step does not need by its own settings.
+  pi.on("session_before_compact", (event, ctx) => {
+    const chain = selected(ctx);
+    if (event.reason !== "threshold" || !chain) return;
+    let state: State;
+    try {
+      state = read(ctx, chain);
+    } catch {
+      return;
+    }
+    const step = config.chains[chain][state.probing ? 0 : state.index];
+    const model = ctx.modelRegistry.find(step.provider, step.model);
+    if (!model || !(model.contextWindow > 0)) return;
+    const reserve = stepReserveTokens(pi.getSettings(), step, chain);
+    if (event.preparation.tokensBefore <= model.contextWindow - reserve) return { cancel: true };
   });
   pi.on("session_shutdown", (_event, ctx) => {
     syncBoundaryHooks(undefined);
