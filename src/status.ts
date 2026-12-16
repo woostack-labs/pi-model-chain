@@ -18,7 +18,7 @@ export interface ChainView {
   targets: readonly Target[];
   /** Undefined until the chain routes a request on this branch. */
   state?: ChainState;
-  /** The chain's targets changed since its state was saved; /chain-reset is required. */
+  /** The chain's targets changed since its state was saved; its next turn starts at step 1. */
   changed?: boolean;
   /** The session currently has `chain/<name>` selected. */
   active?: boolean;
@@ -44,7 +44,7 @@ export function badges(view: ChainView): string[] {
   const state = view.changed ? undefined : view.state;
   return [
     ...(view.active ? ["selected"] : []),
-    ...(view.changed ? ["changed · reset required"] : []),
+    ...(view.changed ? ["changed · restarts at step 1"] : []),
     ...(state?.exhausted ? ["exhausted · next turn tries each step"] : []),
     ...(state && !state.exhausted && state.failures
       ? [`retry ${Math.min(state.failures, RETRIES)}/${RETRIES}`]
@@ -67,7 +67,7 @@ const glyph: Record<StepMark, string> = {
 
 /** Compact footer status showing the active target model and chain state. */
 export function formatFooterStatus(view: ChainView): string {
-  if (view.changed) return `Chain-${view.name} (changed · reset required)`;
+  if (view.changed) return `Chain-${view.name} (changed · restarts at step 1)`;
   const index = view.state?.index ?? 0;
   const target = view.targets[index] ?? view.targets[0];
   if (!target) return `Chain-${view.name}`;

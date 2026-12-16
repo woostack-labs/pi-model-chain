@@ -61,13 +61,15 @@ Run a request through the chain:
 pi --model chain/work -p "Say hello in five words"
 ```
 
-Pi answers with the first model. If that model fails three times in a row with an outage or quota error, Pi sends the request to the next one. In an interactive session, pick `chain/work` in `/model` or `/chain` (run `/reload` first if Pi was already open) and use these commands:
+Pi answers with the first model. If that model fails three times in a row with an outage or quota error, Pi sends the request to the next one. In an interactive session, pick `chain/work` in `/model` or `/chain` and use these commands:
 
 ```text
 /chain         # create, edit, select and delete chains
 /chain-status  # show the current step, the retries used, the next first-model check and any warnings
 /chain-reset   # go back to the first model in the selected chain
 ```
+
+Edits to `model-chain.json` reach running Pi sessions within a few seconds, with no restart or `/reload`. A turn already running finishes on its old steps. If the edited file is invalid, Pi keeps the last valid chains and warns once. A session whose chain's steps changed starts that chain again at step 1 on its next turn.
 
 To check the first model every 30 minutes instead of every hour, add `"probeIntervalMinutes": 30` next to `"version"` ([configuration reference](docs/configuration.md)).
 
