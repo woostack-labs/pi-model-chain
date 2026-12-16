@@ -2,14 +2,14 @@
 
 The fields of `model-chain.json` and how session model scopes apply to chain targets.
 
-| Field                  | Contract                                                                                                                                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`              | Required, exactly `1`.                                                                                                                                                                    |
-| `chains`               | Nonempty object of named, nonempty, ordered target arrays.                                                                                                                                |
-| Chain name             | Starts with an ASCII letter/digit, followed by letters/digits, `_` or `-`. Appears as `chain/<name>`.                                                                                     |
-| `provider`, `model`    | Required exact catalogue IDs. Whitespace and glob-pattern characters are rejected. No automatic discovery of backups.                                                                     |
-| `effort`               | Required: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; must be supported by that physical model without clamping.                                                         |
-| `probeIntervalMinutes` | Optional whole number of minutes, `0` or more; default `60`. How long a chain stays on a later step before it tries step 1 again. Applies to every chain. `0` tries step 1 on every turn. |
+| Field                  | Contract                                                                                                                                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`              | Required, exactly `1`.                                                                                                                                                                              |
+| `chains`               | Nonempty object of named, nonempty, ordered target arrays.                                                                                                                                          |
+| Chain name             | Starts with an ASCII letter/digit, followed by letters/digits, `_` or `-`. Appears as `chain/<name>`.                                                                                               |
+| `provider`, `model`    | Required exact catalogue IDs. Whitespace and glob-pattern characters are rejected. No automatic discovery of backups.                                                                               |
+| `effort`               | Required: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; must be supported by that physical model without clamping.                                                                   |
+| `probeIntervalMinutes` | Optional whole number of minutes, `0` or more; default `60`. How long a chain stays on a later step before it tries step 1 again. Applies to every chain. `0` tries step 1 once on every user turn. |
 
 Example with a 30-minute probe interval:
 

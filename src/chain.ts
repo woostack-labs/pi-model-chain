@@ -43,6 +43,8 @@ interface State {
   probeFailed?: boolean;
   /** After exhaustion, each step gets one attempt without retries or backoff until one answers. */
   sweep?: boolean;
+  /** Entry ID of the user message whose turn last tried step 1: one probe per user turn. */
+  probeTurn?: string;
 }
 const EXHAUSTED = "Model chain exhausted; the next turn tries each step once";
 function eligible(message: AssistantMessage): boolean {
@@ -151,7 +153,8 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
       (state.since !== undefined && !Number.isFinite(state.since)) ||
       (state.probing !== undefined && typeof state.probing !== "boolean") ||
       (state.probeFailed !== undefined && typeof state.probeFailed !== "boolean") ||
-      (state.sweep !== undefined && typeof state.sweep !== "boolean")
+      (state.sweep !== undefined && typeof state.sweep !== "boolean") ||
+      (state.probeTurn !== undefined && typeof state.probeTurn !== "string")
     )
       throw new Error("Invalid persisted chain state; manual reset required");
     if (
@@ -266,9 +269,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
             warnedProviderRetries: state.warnedProviderRetries,
           };
         }
-        // Each routed request decides afresh whether it is a probe. The request that hands a
-        // failed probe back to the current step never probes again, whatever the interval.
-        const afterFailedProbe = state.probeFailed === true;
+        // Each routed request decides afresh whether it is a probe.
         if (request.reason !== "direct" && (state.probing || state.probeFailed))
           state = { ...state, probing: false, probeFailed: false };
         const previous = state;
@@ -315,15 +316,21 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
           validate(ctx, chain);
         }
         request.signal?.throwIfAborted();
-        // On a later step, a new turn tries step 1 once per probe interval. A failed probe returns
-        // to this step in the same turn without spending its retries.
+        // On a later step, a user turn tries step 1 once per probe interval: at most once per user
+        // message, so tool-loop continuations and the request that hands a failed probe back to
+        // this step never probe again in that turn. A failed probe spends none of this step's
+        // retries.
         const probeAt = nextProbe(state);
+        const turn = ctx.sessionManager
+          .getBranch()
+          .findLast((entry) => entry.type === "message" && entry.message.role === "user")?.id;
         if (
           (request.reason === "user" || request.reason === "continuation") &&
           probeAt !== undefined &&
           clock() >= probeAt &&
+          turn !== undefined &&
+          turn !== state.probeTurn &&
           !previous.pendingDelay &&
-          !afterFailedProbe &&
           !state.sweep &&
           state.failures === 0
         ) {
@@ -334,7 +341,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
             request.messages,
             true,
           );
-          state = { ...state, since: clock() };
+          state = { ...state, since: clock(), probeTurn: turn };
           if (probe.model) {
             const next = { ...state, probing: true, pendingDelay: false };
             save(next);

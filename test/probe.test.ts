@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Type } from "typebox";
 import { installChain } from "../src/chain.ts";
 import { parseConfig } from "../src/config.ts";
 import { fixture } from "./sdk-fixture.ts";
@@ -19,10 +20,22 @@ async function probing(
   script?: (attempt: number) => "tool" | "partial" | "success" | "error" | "length",
   probeIntervalMinutes?: number,
 ) {
-  const clock = { now: 1_000_000 };
+  const clock = { now: 1_000_000, perTool: 0 };
   const f = await fixture(
     error,
-    (pi) => installChain(pi, config(models, probeIntervalMinutes), { now: () => clock.now }),
+    (pi) => {
+      installChain(pi, config(models, probeIntervalMinutes), { now: () => clock.now });
+      pi.registerTool({
+        name: "counter",
+        label: "Counter",
+        description: "Count",
+        parameters: Type.Object({}),
+        async execute() {
+          clock.now += clock.perTool;
+          return { content: [{ type: "text", text: "counted" }], details: {} };
+        },
+      });
+    },
     script,
   );
   await f.session.setModel(f.runtime.getModel("chain", "probe")!);
@@ -93,6 +106,48 @@ for (const error of ["insufficient_quota", "429 rate limit exceeded"]) {
     }
   });
 }
+
+test("a zero probe interval probes once per user turn, not on each tool round", async () => {
+  const errors = new Set([1, 2, 3, 5, 9]);
+  const f = await probing(
+    "insufficient_quota",
+    undefined,
+    (attempt) =>
+      errors.has(attempt) ? "error" : attempt === 6 || attempt === 7 ? "tool" : "success",
+    0,
+  );
+  try {
+    await f.session.prompt("fall back");
+    assert.deepEqual(f.calls, ["a", "a", "a", "b"]);
+    await f.session.prompt("probe once, then two tool rounds on the fallback");
+    assert.deepEqual(f.calls.slice(4), ["a", "b", "b", "b"]);
+    assert.equal(f.state().index, 1);
+    await f.session.prompt("the next user turn probes once again");
+    assert.deepEqual(f.calls.slice(8), ["a", "b"]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a positive interval probes at most once per user turn, even if it elapses mid-turn", async () => {
+  const errors = new Set([1, 2, 3, 5]);
+  const f = await probing(
+    "insufficient_quota",
+    undefined,
+    (attempt) =>
+      errors.has(attempt) ? "error" : attempt === 6 || attempt === 7 ? "tool" : "success",
+    1,
+  );
+  try {
+    await f.session.prompt("fall back");
+    f.clock.now += 2 * MINUTE;
+    f.clock.perTool = 2 * MINUTE;
+    await f.session.prompt("the interval passes again during each tool round");
+    assert.deepEqual(f.calls.slice(4), ["a", "b", "b", "b"]);
+  } finally {
+    await f.close();
+  }
+});
 
 test("a failed probe sends no backoff delay before the fallback", async () => {
   const f = await probing("insufficient_quota");
