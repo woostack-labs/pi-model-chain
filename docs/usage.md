@@ -45,7 +45,7 @@ The full setup walkthrough, the retry settings that matter, and how status and r
    After the probe interval (`probeIntervalMinutes`, default 60 minutes), the next
    turn tries step 1 once; the chain returns to step 1 if it answers and otherwise
    stays on the backup for that turn and the next interval. If every step fails, the
-   next turn starts again at step 1. See [Recovery and safety](recovery.md).
+   next turn tries each step once, in order, and continues on the first that answers. See [Recovery and safety](recovery.md).
 5. When Pi is idle, run `/chain-reset` to return **only the selected chain on
    the current branch** to its first available authorized target right away. Reset does not
    send a model request, clear conversation history or reset other sessions.

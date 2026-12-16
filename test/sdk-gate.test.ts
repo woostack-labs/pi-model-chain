@@ -273,18 +273,18 @@ for (const error of [
   });
 }
 
-test("an exhausted chain starts over at step 1 on the next turn; reset sends no call", async () => {
+test("an exhausted chain tries each step once on the next turn; reset sends no call", async () => {
   const f = await fixture("insufficient_quota", (pi) => installChain(pi, config(["a"])));
   try {
     await f.session.setModel(f.runtime.getModel("chain", "probe")!);
     await f.session.prompt("exhaust");
     assert.deepEqual(f.calls, ["a", "a", "a"]);
-    await f.session.prompt("next turn starts over");
-    assert.equal(f.calls.length, 6);
+    await f.session.prompt("next turn tries each step once");
+    assert.equal(f.calls.length, 4);
     await f.session.prompt("/chain-reset");
-    assert.equal(f.calls.length, 6);
-    await f.session.prompt("try again");
-    assert.equal(f.calls.length, 9);
+    assert.equal(f.calls.length, 4);
+    await f.session.prompt("full budget after reset");
+    assert.equal(f.calls.length, 7);
   } finally {
     await f.close();
   }
@@ -390,8 +390,8 @@ for (const errors of [
       await f.session.setModel(f.runtime.getModel("chain", "probe")!);
       await f.session.prompt("exhaust every target");
       assert.deepEqual(f.calls, ["a", "a", "a", "b", "b", "b"]);
-      await f.session.prompt("starts over at step 1");
-      assert.deepEqual(f.calls.slice(6), ["a", "a", "a", "b", "b", "b"]);
+      await f.session.prompt("one attempt per step");
+      assert.deepEqual(f.calls.slice(6), ["a", "b"]);
       const raw = f.session.sessionManager
         .getBranch()
         .filter((e) => e.type === "message" && e.message.role === "assistant");
@@ -402,7 +402,7 @@ for (const errors of [
             e.message.role === "assistant" &&
             e.message.provider === "fixture",
         ).length,
-        12,
+        8,
       );
     } finally {
       await f.close();
@@ -712,8 +712,8 @@ for (const retry of [
         await exhausted.session.setModel(exhausted.runtime.getModel("chain", "probe")!);
         await exhausted.session.prompt("exhaust");
         assert.deepEqual(exhausted.calls, ["a", "a", "a", "b", "b", "b"]);
-        await exhausted.session.prompt("starts over at step 1");
-        assert.deepEqual(exhausted.calls.slice(6), ["a", "a", "a", "b", "b", "b"]);
+        await exhausted.session.prompt("one attempt per step");
+        assert.deepEqual(exhausted.calls.slice(6), ["a", "b"]);
       } finally {
         await exhausted.close();
       }
@@ -957,7 +957,7 @@ test("persisted backup is restored by a newly constructed SDK session", async ()
   }
 });
 
-test("all missing backups exhaust without corrupting target identity; the next turn starts over", async () => {
+test("all missing backups exhaust without corrupting target identity; the next turn tries each step once", async () => {
   const f = await fixture(
     (attempt) => (attempt === 1 ? "insufficient_quota" : "503 service unavailable"),
     (pi) => installChain(pi, config(["a", "missing"])),
@@ -976,8 +976,9 @@ test("all missing backups exhaust without corrupting target identity; the next t
     assert.equal(last().failures, 3);
     assert.equal(last().target, "fixture/a:off");
     assert.equal(last().exhausted, true);
-    await f.session.prompt("starts over at step 1");
-    assert.deepEqual(f.calls, ["a", "a", "a", "a", "a", "a"]);
+    await f.session.prompt("one attempt per step");
+    assert.deepEqual(f.calls, ["a", "a", "a", "a"]);
+    assert.equal(last().exhausted, true);
     assert.equal(last().failures, 3);
     assert.equal(last().target, "fixture/a:off");
     assert.ok(!JSON.stringify(f.session.state.messages).includes("chain changed"));

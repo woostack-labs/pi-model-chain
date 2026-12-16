@@ -81,7 +81,7 @@ test("status text is readable, marks each step and never dumps JSON", () => {
   assert.deepEqual(badges({ name: "work", targets: work.chains.work }), ["ready"]);
   const exhausted = { ...view, state: { ...view.state, index: 1, exhausted: true, skipped: [] } };
   assert.deepEqual(stepMarks(exhausted), ["done", "exhausted"]);
-  assert.ok(badges(exhausted).includes("exhausted · step 1 next turn"));
+  assert.ok(badges(exhausted).includes("exhausted · next turn tries each step"));
   assert.ok(badges({ ...view, changed: true }).includes("changed · reset required"));
   assert.match(formatStatus({ chains: [] })[0], /No chains configured/);
   assert.match(formatStatus({ chains: ["work"], problem: "boom" }).join("\n"), /Problem: boom/);

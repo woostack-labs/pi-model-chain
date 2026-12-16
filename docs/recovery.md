@@ -49,11 +49,14 @@ Which failures move a chain to its next target, how retries are counted, and wha
   probes step 1 on its next turn. State survives
   reload, resume, compaction and tree navigation. Sessions and chains do not share
   a health cache. Selecting a physical model suspends this controller.
-- **Exhaustion:** when every step has failed, the turn ends. The next user turn starts
-  the chain again at step 1 with fresh retry budgets, as `/chain-reset` would. While
-  every provider stays down, each new turn can spend the full budget of every step
-  again. Retries and continuations inside the exhausted turn send no further calls.
-  Status retains the final attempted target and failure count until then.
+- **Exhaustion:** when every step has failed, the turn ends. The next user turn tries
+  each step once, in order from step 1, with no retries and no extension backoff
+  (Pi's native retry may still apply its delay). Each failed draft is omitted from the
+  context. The first step that answers becomes the current step with its normal
+  retry budget, and the turn continues on it. If every step fails again, the chain
+  stays exhausted, so a turn while every provider is down costs at most one failed
+  call per step. Retries and continuations inside an exhausted turn send no further
+  calls. Status retains the final attempted target and failure count.
 - **Direct requests:** compaction/summary and third-party direct registry calls use
   the active target read-only. They do not retry/advance the chain, initialize its
   state, or modify its counters. An unavailable active target stops a direct call.

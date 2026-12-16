@@ -45,7 +45,7 @@ export function badges(view: ChainView): string[] {
   return [
     ...(view.active ? ["selected"] : []),
     ...(view.changed ? ["changed · reset required"] : []),
-    ...(state?.exhausted ? ["exhausted · step 1 next turn"] : []),
+    ...(state?.exhausted ? ["exhausted · next turn tries each step"] : []),
     ...(state && !state.exhausted && state.failures
       ? [`retry ${Math.min(state.failures, RETRIES)}/${RETRIES}`]
       : []),
@@ -131,7 +131,10 @@ export function formatStatus(input: {
     lines.push(
       `Current step: ${index + 1} of ${view.targets.length} (${identity(view.targets[index] ?? view.targets[0])}).`,
     );
-    if (state?.exhausted) lines.push("Every step failed. The next turn starts again at step 1.");
+    if (state?.exhausted)
+      lines.push(
+        "Exhausted: every step failed. The next turn tries each step once, in order, from step 1.",
+      );
     else if (view.nextProbe !== undefined) {
       const wait = view.nextProbe - (input.now ?? Date.now());
       lines.push(

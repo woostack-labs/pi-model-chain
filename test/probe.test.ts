@@ -113,6 +113,50 @@ test("a successful probe stays on step 1", async () => {
   }
 });
 
+for (const error of ["insufficient_quota", "503 service unavailable"]) {
+  test(`an all-down exhausted chain makes one call per step each turn and stays exhausted: ${error}`, async () => {
+    const f = await probing(error, undefined, () => "error");
+    try {
+      await f.session.prompt("exhaust");
+      assert.deepEqual(f.calls, ["a", "a", "a", "b", "b", "b"]);
+      assert.equal(f.state().exhausted, true);
+      assert.match(
+        await f.status(),
+        /Exhausted: every step failed\. The next turn tries each step once, in order, from step 1\./,
+      );
+      await f.session.prompt("still down");
+      assert.deepEqual(f.calls.slice(6), ["a", "b"]);
+      assert.equal(f.state().exhausted, true);
+      await f.session.prompt("still down again");
+      assert.deepEqual(f.calls.slice(8), ["a", "b"]);
+      assert.equal(f.state().exhausted, true);
+    } finally {
+      await f.close();
+    }
+  });
+}
+
+test("after exhaustion, the first later step that answers becomes current with its full budget", async () => {
+  const f = await probing("insufficient_quota", undefined, (attempt) =>
+    attempt <= 7 || attempt === 9 || attempt === 10 ? "error" : "success",
+  );
+  try {
+    await f.session.prompt("exhaust");
+    assert.deepEqual(f.calls, ["a", "a", "a", "b", "b", "b"]);
+    await f.session.prompt("step 2 answers");
+    assert.deepEqual(f.calls.slice(6), ["a", "b"]);
+    assert.equal(f.state().exhausted, false);
+    assert.equal(f.state().index, 1);
+    const projection = f.projections.at(-1) as Array<{ role: string; stopReason?: string }>;
+    assert.equal(projection.filter((m) => m.stopReason === "error").length, 0);
+    await f.session.prompt("normal retries again");
+    assert.deepEqual(f.calls.slice(8), ["b", "b", "b"]);
+    assert.equal(f.state().index, 1);
+  } finally {
+    await f.close();
+  }
+});
+
 test("an exhausted chain tries step 1 again on the next turn and stays there when it works", async () => {
   const f = await probing("insufficient_quota", undefined, (attempt) =>
     attempt <= 6 ? "error" : "success",
@@ -121,7 +165,6 @@ test("an exhausted chain tries step 1 again on the next turn and stays there whe
     await f.session.prompt("exhaust");
     assert.deepEqual(f.calls, ["a", "a", "a", "b", "b", "b"]);
     assert.equal(f.state().exhausted, true);
-    assert.match(await f.status(), /Every step failed\. The next turn starts again at step 1\./);
     await f.session.prompt("recover");
     assert.deepEqual(f.calls.slice(6), ["a"]);
     assert.equal(f.state().exhausted, false);
