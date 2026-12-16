@@ -29,7 +29,9 @@ Which failures move a chain to its next target, how retries are counted, and wha
   similar action later: this is not an exactly-once external-side-effect guarantee.
 - **Capabilities:** unsupported image targets are skipped rather than receiving
   fallback-generated placeholders. A warning records differing context/image
-  capabilities. Pi still owns native image preparation and context compaction;
+  capabilities. Pi still owns native image preparation and context compaction
+  (the extension only cancels a threshold compaction the routed step does not need by
+  its own settings; see [compaction per step](configuration.md#compaction-per-step));
   the extension does not truncate messages to force a fallback to fit. Context
   overflow remains Pi's native recovery, not a fallback-eligible failure.
 - **Returning to step 1:** on a later step, the first turn after the probe interval

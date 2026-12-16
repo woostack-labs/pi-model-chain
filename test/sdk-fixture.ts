@@ -17,6 +17,12 @@ export async function fixture(
   error: string | ((attempt: number) => string),
   observe: (pi: ExtensionAPI) => void,
   script?: (attempt: number) => "tool" | "partial" | "success" | "error" | "length",
+  limits: {
+    /** Context window per fixture model; defaults to 128000. */
+    windows?: Record<string, number>;
+    /** Input tokens a response reports for its context; defaults to 0. */
+    inputTokens?: (attempt: number) => number;
+  } = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), "chain-sdk-"));
   const settings = SettingsManager.inMemory({
@@ -40,7 +46,7 @@ export async function fixture(
       name: id,
       reasoning: false,
       input: ["text"],
-      contextWindow: 128000,
+      contextWindow: limits.windows?.[id] ?? 128000,
       maxTokens: 1024,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     })),
@@ -79,6 +85,11 @@ export async function fixture(
           arguments: {},
         });
         if (step === "tool") message.stopReason = "toolUse";
+      }
+      const input = limits.inputTokens?.(calls.length) ?? 0;
+      if (input) {
+        message.usage.input = input;
+        message.usage.totalTokens = input;
       }
       if (step === "length") {
         message.stopReason = "length";

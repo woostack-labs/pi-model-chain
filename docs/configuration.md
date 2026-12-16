@@ -1,6 +1,6 @@
 # Configuration reference
 
-The fields of `model-chain.json` and how session model scopes apply to chain targets.
+The fields of `model-chain.json`, how session model scopes apply to chain targets, and compaction settings per chain step.
 
 | Field                  | Contract                                                                                                                                                                                            |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,3 +36,50 @@ even if an earlier target is missing. If you use `--models` or `enabledModels`,
 include every chain target with its allowed effort; scoping only the virtual model
 does not authorize its physical targets. A revoked scope stops recovery rather
 than skipping to another provider.
+
+## Compaction per step
+
+Compaction settings live in Pi's `settings.json`, not in `model-chain.json`. Under a
+chain, Pi decides threshold compaction with the `compaction.modelOverrides` entry for
+`chain/<name>` and the context window of the model the turn is routed to. Before a
+threshold compaction runs, the extension resolves the routed step's own settings. For
+each of `reserveTokens` and `keepRecentTokens`, it takes the first value from:
+
+1. `compaction.modelOverrides["<provider>/<model>"]` for the routed step (step 1 during a probe);
+2. `compaction.modelOverrides["chain/<name>"]`;
+3. Pi's ordinary `compaction.reserveTokens` / `compaction.keepRecentTokens`, then Pi's defaults.
+
+Pi merges project settings over global ones per key, and the extension reads that merged
+view, so a project value still wins for the same key. If the context is still below the
+step's own threshold (`contextWindow - reserveTokens`), the extension cancels the
+compaction. Overflow compaction and manual `/compact` are never cancelled.
+
+Example for a chain whose 1M-window step 1 and 500K-window step 2 should both compact at about
+300k tokens:
+
+```json
+{
+  "compaction": {
+    "modelOverrides": {
+      "chain/work": { "reserveTokens": 700000 },
+      "anthropic/claude-sonnet-4-5": { "reserveTokens": 700000 },
+      "openai/gpt-4.1": { "reserveTokens": 200000 }
+    }
+  }
+}
+```
+
+Without the step entries, Pi would apply `reserveTokens: 700000` to the 500K step, so its
+threshold would fall below zero and it would compact on every turn.
+
+Limits, because Pi starts compaction and the extension can only cancel it:
+
+- The `chain/<name>` entry must carry the largest `reserveTokens` of any step. Pi never
+  compacts earlier than that entry implies, so a step whose own entry asks for an earlier
+  threshold does not get it.
+- A project setting that overrides a step's model needs its own `chain/<name>` entry in
+  that project too, with at least the same `reserveTokens`.
+- `keepRecentTokens` per step is not supported. Pi cuts the history with the
+  `chain/<name>` entry's value, or its ordinary setting.
+- Each cancelled compaction is reported as `Auto-compaction cancelled` in interactive mode
+  and as an aborted `session_compact_failed` event to other extensions.
