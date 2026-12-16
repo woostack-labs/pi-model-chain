@@ -14,7 +14,11 @@ const mini = { provider: "openai", model: "o4-mini", effort: "low" } as const;
 function manager(
   options: { idle?: boolean; active?: string; height?: number; failRead?: boolean } = {},
 ) {
-  let config: Config = { version: 1, chains: { work: [sonnet, gpt], cheap: [mini] } };
+  let config: Config = {
+    version: 1,
+    chains: { work: [sonnet, gpt], cheap: [mini] },
+    probeIntervalMinutes: 30,
+  };
   let raw = "initial";
   const calls: string[] = [];
   const saved: Config[] = [];
@@ -124,6 +128,7 @@ test("create a chain: name it, add steps with the picker, reorder and save atomi
     { provider: "openai", model: "gpt-4.1", effort: "off" },
   ]);
   assert.deepEqual(Object.keys(m.saved[0].chains).sort(), ["cheap", "fast", "work"]);
+  assert.equal(m.saved[0].probeIntervalMinutes, 30, "saving keeps file-level settings");
   screen = text(m.render());
   assert.match(screen, /Saved fast/);
   assert.match(screen, /❯ fast/);
@@ -194,6 +199,7 @@ test("delete asks for confirmation and refuses the selected chain", async () => 
   assert.equal(m.saved.length, 0);
   await m.send(KEY.ctrl("d"), "y");
   assert.deepEqual(Object.keys(m.saved[0].chains), ["work"]);
+  assert.equal(m.saved[0].probeIntervalMinutes, 30, "deleting keeps file-level settings");
   assert.match(text(m.render()), /Deleted cheap/);
 });
 

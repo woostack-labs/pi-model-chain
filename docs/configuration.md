@@ -2,13 +2,31 @@
 
 The fields of `model-chain.json` and how session model scopes apply to chain targets.
 
-| Field               | Contract                                                                                                                          |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | Required, exactly `1`.                                                                                                            |
-| `chains`            | Nonempty object of named, nonempty, ordered target arrays.                                                                        |
-| Chain name          | Starts with an ASCII letter/digit, followed by letters/digits, `_` or `-`. Appears as `chain/<name>`.                             |
-| `provider`, `model` | Required exact catalogue IDs. Whitespace and glob-pattern characters are rejected. No automatic discovery of backups.             |
-| `effort`            | Required: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; must be supported by that physical model without clamping. |
+| Field                  | Contract                                                                                                                                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`              | Required, exactly `1`.                                                                                                                                                                    |
+| `chains`               | Nonempty object of named, nonempty, ordered target arrays.                                                                                                                                |
+| Chain name             | Starts with an ASCII letter/digit, followed by letters/digits, `_` or `-`. Appears as `chain/<name>`.                                                                                     |
+| `provider`, `model`    | Required exact catalogue IDs. Whitespace and glob-pattern characters are rejected. No automatic discovery of backups.                                                                     |
+| `effort`               | Required: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; must be supported by that physical model without clamping.                                                         |
+| `probeIntervalMinutes` | Optional whole number of minutes, `0` or more; default `60`. How long a chain stays on a later step before it tries step 1 again. Applies to every chain. `0` tries step 1 on every turn. |
+
+Example with a 30-minute probe interval:
+
+```json
+{
+  "version": 1,
+  "probeIntervalMinutes": 30,
+  "chains": {
+    "work": [
+      { "provider": "anthropic", "model": "claude-sonnet-4-5", "effort": "high" },
+      { "provider": "openai", "model": "gpt-4.1", "effort": "off" }
+    ]
+  }
+}
+```
+
+The `/chain` overlay keeps `probeIntervalMinutes` when it saves the file.
 
 Unknown fields (including secrets), duplicate exact provider/model/effort targets,
 virtual targets and unsupported efforts are errors. Missing catalogue entries and

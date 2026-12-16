@@ -1,4 +1,4 @@
-import { identity, type Target } from "./config.ts";
+import { DEFAULT_PROBE_INTERVAL_MINUTES, identity, type Target } from "./config.ts";
 
 export const RETRIES = 2;
 
@@ -8,6 +8,10 @@ export interface ChainState {
   failures: number;
   exhausted: boolean;
   skipped: { target: string; reason: string }[];
+  /** When the chain last moved to a later step or probed step 1, in epoch milliseconds. */
+  since?: number;
+  /** The request in flight is a one-attempt probe of step 1. */
+  probing?: boolean;
 }
 export interface ChainView {
   name: string;
@@ -18,6 +22,8 @@ export interface ChainView {
   changed?: boolean;
   /** The session currently has `chain/<name>` selected. */
   active?: boolean;
+  /** When a chain on a later step next tries step 1, in epoch milliseconds. */
+  nextProbe?: number;
 }
 
 export type StepMark = "active" | "done" | "skipped" | "pending" | "exhausted";
@@ -39,7 +45,7 @@ export function badges(view: ChainView): string[] {
   return [
     ...(view.active ? ["selected"] : []),
     ...(view.changed ? ["changed · reset required"] : []),
-    ...(state?.exhausted ? ["exhausted · reset required"] : []),
+    ...(state?.exhausted ? ["exhausted · step 1 next turn"] : []),
     ...(state && !state.exhausted && state.failures
       ? [`retry ${Math.min(state.failures, RETRIES)}/${RETRIES}`]
       : []),
@@ -67,6 +73,10 @@ export function formatFooterStatus(view: ChainView): string {
   if (!target) return `Chain-${view.name}`;
   const base = `${target.provider}/${target.model} Chain-${view.name} ${target.effort}`;
   if (view.state?.exhausted) return `${base} (exhausted)`;
+  if (view.state?.probing) {
+    const first = view.targets[0];
+    return `${first.provider}/${first.model} Chain-${view.name} ${first.effort} (probing step 1)`;
+  }
   const parts: string[] = [];
   if (view.state && view.state.index > 0)
     parts.push(`${view.state.index + 1}/${view.targets.length}`);
@@ -81,8 +91,12 @@ export function formatStatus(input: {
   chains: readonly string[];
   problem?: string;
   warning?: string;
+  /** Current time for the next-probe estimate, in epoch milliseconds. */
+  now?: number;
+  probeIntervalMinutes?: number;
 }): string[] {
   const { view, chains, problem, warning } = input;
+  const interval = input.probeIntervalMinutes ?? DEFAULT_PROBE_INTERVAL_MINUTES;
   const lines: string[] = [];
   if (!view) {
     lines.push(
@@ -112,8 +126,22 @@ export function formatStatus(input: {
     });
     for (const item of view.changed ? [] : (view.state?.skipped ?? []))
       lines.push(`  Skipped ${item.target}: ${item.reason}`);
+    const state = view.changed ? undefined : view.state;
+    const index = state?.index ?? 0;
     lines.push(
-      `Each target gets 1 attempt + ${RETRIES} retries for eligible failures. Reset with /chain-reset when idle.`,
+      `Current step: ${index + 1} of ${view.targets.length} (${identity(view.targets[index] ?? view.targets[0])}).`,
+    );
+    if (state?.exhausted) lines.push("Every step failed. The next turn starts again at step 1.");
+    else if (view.nextProbe !== undefined) {
+      const wait = view.nextProbe - (input.now ?? Date.now());
+      lines.push(
+        wait > 0
+          ? `Next probe of step 1: the first turn after ${Math.ceil(wait / 60_000)} min.`
+          : "Next probe of step 1: the next turn.",
+      );
+    }
+    lines.push(
+      `Each target gets 1 attempt + ${RETRIES} retries for eligible failures. A later step tries step 1 once every ${interval} min. Reset with /chain-reset when idle.`,
     );
   }
   if (problem) lines.push(`Problem: ${problem}`);

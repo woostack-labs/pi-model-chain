@@ -9,7 +9,10 @@ export interface Target {
 export interface Config {
   version: 1;
   chains: Record<string, Target[]>;
+  /** Minutes a chain stays on a later step before it tries step 1 again. Defaults to 60. */
+  probeIntervalMinutes?: number;
 }
+export const DEFAULT_PROBE_INTERVAL_MINUTES = 60;
 const levels = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -20,7 +23,10 @@ function keys(value: Record<string, unknown>, allowed: string[]) {
 export function parseConfig(value: unknown): Config {
   if (!object(value) || value.version !== 1 || !object(value.chains))
     throw new Error("Expected model-chain version 1 and named chains");
-  keys(value, ["version", "chains"]);
+  keys(value, ["version", "chains", "probeIntervalMinutes"]);
+  const interval = value.probeIntervalMinutes;
+  if (interval !== undefined && (!Number.isSafeInteger(interval) || (interval as number) < 0))
+    throw new Error("probeIntervalMinutes must be a whole number of minutes, 0 or more");
   const chains: Record<string, Target[]> = Object.create(null);
   for (const [name, entries] of Object.entries(value.chains)) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(name) || !Array.isArray(entries) || !entries.length)
@@ -52,7 +58,9 @@ export function parseConfig(value: unknown): Config {
     });
   }
   if (!Object.keys(chains).length) throw new Error("At least one named chain is required");
-  return { version: 1, chains };
+  return interval === undefined
+    ? { version: 1, chains }
+    : { version: 1, chains, probeIntervalMinutes: interval as number };
 }
 export function fingerprint(targets: Target[]): string {
   return createHash("sha256").update(JSON.stringify(targets)).digest("hex");

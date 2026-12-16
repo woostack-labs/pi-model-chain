@@ -24,7 +24,11 @@ export function serializeConfig(config: Config): string {
       targets.map(({ provider, model, effort }) => ({ provider, model, effort })),
     ]),
   );
-  return `${JSON.stringify({ version: 1, chains }, null, 2)}\n`;
+  const probe =
+    config.probeIntervalMinutes === undefined
+      ? {}
+      : { probeIntervalMinutes: config.probeIntervalMinutes };
+  return `${JSON.stringify({ version: 1, ...probe, chains }, null, 2)}\n`;
 }
 
 /**

@@ -25,6 +25,8 @@ suite uses scripted in-process providers and temporary agent/session directories
 not live models. It retains the original mixed quota→transient regression that
 previously dispatched A/A/A/A/B; it now asserts A/A/A/B. Additional cases cover
 backup-counter carryover through final exhaustion, success reset, terminal errors,
+step 1 probes (interval, one-call failure, success, exhaustion restart) with a
+test-controlled clock,
 queued steering/follow-ups, stream/tool safety, scopes/auth/capabilities, cancellation,
 branch reset/reload/compaction/resume, concurrent isolation and read-only direct
 calls. The image-modality test disables native auto-resize to isolate routing.
