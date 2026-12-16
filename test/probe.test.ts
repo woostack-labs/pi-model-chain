@@ -75,6 +75,25 @@ for (const error of ["insufficient_quota", "429 rate limit exceeded"]) {
   });
 }
 
+for (const error of ["insufficient_quota", "429 rate limit exceeded"]) {
+  test(`a zero probe interval probes once per turn and a failed probe still falls back: ${error}`, async () => {
+    const f = await probing(error, undefined, undefined, 0);
+    try {
+      await f.session.prompt("fall back");
+      assert.deepEqual(f.calls, ["a", "a", "a", "b"]);
+      await f.session.prompt("probe, then fall back");
+      assert.deepEqual(f.calls.slice(4), ["a", "b"]);
+      assert.equal(f.state().index, 1);
+      assert.equal(f.state().failures, 0);
+      await f.session.prompt("probe again next turn");
+      assert.deepEqual(f.calls.slice(6), ["a", "b"]);
+      assert.equal(f.state().index, 1);
+    } finally {
+      await f.close();
+    }
+  });
+}
+
 test("a failed probe sends no backoff delay before the fallback", async () => {
   const f = await probing("insufficient_quota");
   try {

@@ -39,7 +39,8 @@ Which failures move a chain to its next target, how retries are counted, and wha
   progress. If step 1 answers, the chain stays on step 1. If it fails, the failed draft
   is omitted from the context and the current step answers the same turn with no
   backoff of its own (Pi's native retry may still apply its delay) and without spending
-  any of its retries, so each probe costs at most one failed call. A step 1 that is
+  any of its retries, so each probe costs at most one failed call. The request that
+  hands a failed probe back never probes again, even with `probeIntervalMinutes: 0`. A step 1 that is
   missing, unauthenticated or cannot take the conversation's images is not called; the
   interval restarts. A terminal probe failure (for example 401) stops the turn like any
   terminal failure; the chain stays on its current step.

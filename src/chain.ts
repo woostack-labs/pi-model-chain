@@ -266,7 +266,9 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
             warnedProviderRetries: state.warnedProviderRetries,
           };
         }
-        // Each routed request decides afresh whether it is a probe.
+        // Each routed request decides afresh whether it is a probe. The request that hands a
+        // failed probe back to the current step never probes again, whatever the interval.
+        const afterFailedProbe = state.probeFailed === true;
         if (request.reason !== "direct" && (state.probing || state.probeFailed))
           state = { ...state, probing: false, probeFailed: false };
         const previous = state;
@@ -321,6 +323,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
           probeAt !== undefined &&
           clock() >= probeAt &&
           !previous.pendingDelay &&
+          !afterFailedProbe &&
           !state.sweep &&
           state.failures === 0
         ) {
