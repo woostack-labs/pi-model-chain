@@ -53,6 +53,8 @@ export interface ChainOptions {
   path?: string;
   /** Clock for probe timing, in epoch milliseconds. Defaults to `Date.now`. */
   now?: () => number;
+  /** Real-model fallback status for `/chain-status`, when one applies to the selected model. */
+  fallbackStatus?: (ctx: ExtensionContext) => string[] | undefined;
 }
 
 export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOptions = {}) {
@@ -610,8 +612,10 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
   function report(ctx: ExtensionContext, chain?: string, problem = problemFor(ctx, chain)) {
     const current = chain ? view(ctx, chain) : undefined;
     const warning = providerRetryWarning();
+    const fallback = options.fallbackStatus?.(ctx);
     const content = formatStatus({
       view: current,
+      fallback,
       chains: Object.keys(config.chains),
       problem,
       warning,
@@ -629,6 +633,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
             chain: chain ?? null,
             state: current?.state ?? null,
             nextProbe: current?.nextProbe ?? null,
+            fallback: fallback ?? null,
             problem: problem ?? null,
             warning: warning ?? null,
           },
@@ -647,7 +652,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
     },
   });
   pi.registerCommand("chain-status", {
-    description: "Show the selected chain's steps, retry budget and setup on this branch",
+    description: "Show the selected chain or model fallback, its retry budget and next probe",
     handler: async (_args, ctx) => report(ctx, selected(ctx)),
   });
   pi.registerCommand("chain", {

@@ -94,11 +94,14 @@ export function formatStatus(input: {
   /** Current time for the next-probe estimate, in epoch milliseconds. */
   now?: number;
   probeIntervalMinutes?: number;
+  /** Real-model fallback status lines, shown when no chain is selected. */
+  fallback?: readonly string[];
 }): string[] {
   const { view, chains, problem, warning } = input;
   const interval = input.probeIntervalMinutes ?? DEFAULT_PROBE_INTERVAL_MINUTES;
   const lines: string[] = [];
-  if (!view) {
+  if (!view && input.fallback?.length) lines.push(...input.fallback);
+  else if (!view) {
     lines.push(
       chains.length
         ? `No chain selected. Configured: ${chains.map((name) => `chain/${name}`).join(", ")}.`

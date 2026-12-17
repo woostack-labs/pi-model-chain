@@ -51,7 +51,8 @@ export default {
   tools: [],
   commands: ["chain", "chain-reset", "chain-status"],
   // With a chain configured, the installed package must register its commands and virtual
-  // model, then recover A/A/A/B through real Pi in offline print mode.
+  // model, then recover A/A/A/B through real Pi in offline print mode, and fall back from a
+  // real model through the --model-fallback flag.
   async verify({ installed, root }) {
     const agent = join(root, "agent");
     await mkdir(agent, { recursive: true });
@@ -119,5 +120,28 @@ export default {
     assert.match(run.stdout, /package recovery succeeded/);
     assert.equal(await readFile(dispatches, "utf8"), "a\na\na\nb\n");
     assert.ok(!run.stderr.includes("Extension Error"));
+
+    // A real selected model falls back through the per-process flag: a quota error switches
+    // to the mapped model at once.
+    await writeFile(dispatches, "");
+    const fallback = await pi(
+      [
+        "--offline",
+        "--no-session",
+        "--no-builtin-tools",
+        "-e",
+        fixture,
+        "--model",
+        "fixture/a",
+        "--model-fallback",
+        "fixture/a:off=fixture/b:off",
+        "-p",
+        "Fall back with the installed package",
+      ],
+      { cwd: root, env },
+    );
+    assert.match(fallback.stdout, /package recovery succeeded/);
+    assert.equal(await readFile(dispatches, "utf8"), "a\nb\n");
+    assert.ok(!fallback.stderr.includes("Extension Error"));
   },
 };
