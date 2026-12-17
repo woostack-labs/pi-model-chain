@@ -4,7 +4,8 @@ The full setup walkthrough, the retry settings that matter, and how status and r
 
 1. Configure native provider authentication with Pi's `/login` or existing provider
    configuration. This extension does not provision accounts, copy credentials,
-   discover new destinations, or read project-local chain configuration.
+   discover new destinations, or read project-local chains. A trusted project's
+   `.pi/model-chain.json` can only override [fallbacks](configuration.md#fallbacks-for-a-selected-model).
 2. Run **`/chain`**, press `^N`, name the chain and add steps from the model picker
    (see [Manage chains](chain-manager.md)). Or create
    **`~/.pi/agent/model-chain.json`** yourself (or `model-chain.json` in the agent

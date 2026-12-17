@@ -11,12 +11,16 @@ can be installed together, and neither changes the other's chain behavior:
   retries, switches or records state for a child, and a child's failures never count
   against the parent chain's budget or position.
 - **Separate configuration, state and commands.** This extension reads only
-  `model-chain.json`, stores only `model-chain.*` session entries, registers only the
-  `chain/<name>` virtual models and the `/chain`, `/chain-status` and `/chain-reset`
-  commands, and registers no tools. Child profile chains come from pi-subagents'
+  `model-chain.json` files and the `PI_MODEL_CHAIN_FALLBACKS` variable, stores only
+  `model-chain.*` session entries, registers only the `chain/<name>` virtual models, the
+  `--model-fallback` flag and the `/chain`, `/chain-status` and `/chain-reset` commands, and
+  registers no tools. Child profile chains come from pi-subagents'
   `delegation.json` and belong to pi-subagents. Neither extension uses global state or the
-  other's event-bus channels. This extension never switches models while routing; it calls
-  `setModel` only on the main session, and only when you select a chain in `/chain`.
+  other's event-bus channels. This extension never switches models while routing a chain; it calls
+  `setModel` only on the main session, when you select a chain in `/chain` or when a
+  [fallback](configuration.md#fallbacks-for-a-selected-model) switches the selected model.
+  Fallbacks never apply to a child, even when the child's profile model has a mapping: the
+  child's own profile fallback is the only one that runs.
 - **Separate resets.** `/chain-reset` never changes a child's chain, and pi-subagents'
   `delegate_coordinate reset_fallback` never changes the parent chain. Neither sends a
   model request.
@@ -32,7 +36,8 @@ together with the same controlled providers, and asserts that:
 
 - The parent's A/A/A/B recovery is identical.
 - The child's C/C/C/D profile-chain switches and its fallback snapshot are identical.
-- The child transcript contains no `model-chain` state.
+- The child transcript contains no `model-chain` state, and a parent fallback mapping for
+  the child's model never switches the child.
 - Each reset affects only its own chain.
 
 To test a local pi-subagents checkout (with its dependencies installed) instead, run
