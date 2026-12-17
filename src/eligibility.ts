@@ -5,10 +5,24 @@ import {
   type Message,
 } from "@earendil-works/pi-ai";
 
+/**
+ * Whether Pi itself classifies the error as a provider limit that it will not retry, such as a
+ * plan allowance or a provider's usage-limit code. Pi exports no classifier for its limit list,
+ * but `isRetryableAssistantError` checks that list before its transient-status list, so an
+ * error stays non-retryable even with a transient status appended exactly when Pi sees a limit.
+ */
+function piProviderLimit(error: string): boolean {
+  if (!error) return false;
+  const probe = { role: "assistant", stopReason: "error", errorMessage: `${error}\n503` };
+  return !isRetryableAssistantError(probe as AssistantMessage);
+}
+
 /** Credit, quota or usage-limit exhaustion, which providers can report in any status envelope. */
 export function quotaExhausted(error: string): boolean {
-  return /insufficient_quota|quota (?:exceeded|exhausted)|exhausted quota|out of (?:budget|credits)|(?:insufficient|exhausted) credits|credits exhausted|credit balance|payment required|billing|usage.limit|usage limit|available balance|GoUsageLimitError|FreeUsageLimitError/i.test(
-    error,
+  return (
+    /insufficient_quota|quota (?:exceeded|exhausted)|exhausted quota|out of (?:budget|credits)|(?:insufficient|exhausted) credits|credits exhausted|credit balance|payment required|billing|usage.limit|usage limit|available balance|GoUsageLimitError|FreeUsageLimitError/i.test(
+      error,
+    ) || piProviderLimit(error)
   );
 }
 

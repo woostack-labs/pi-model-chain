@@ -4,7 +4,8 @@ Which failures move a chain to its next target, how retries are counted, and wha
 
 - **Eligible failures:** Pi's public transient provider/transport classifier,
   interrupted connections/streams, and recognized quota/billing/credit-limit
-  errors. Error text is provider-dependent; unrecognized failures stop instead
+  errors, including every provider limit Pi itself refuses to retry (for example a
+  Google AI Ultra monthly allowance or a Z.ai `1308` usage-limit code). Error text is provider-dependent; unrecognized failures stop instead
   of guessing. Authentication/permission failures, invalid requests, refusals,
   cancellation and tool failures do not trigger fallback. A transient server status
   (500, 502, 503, 504, 520, 524) or a provider `isRetryable: true` hint stays eligible

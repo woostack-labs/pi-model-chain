@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { recoveryProbe } from "./recovery-probe.ts";
+import { LIMIT_ERRORS } from "./fallback-fixture.ts";
 import { fixture } from "./sdk-fixture.ts";
 import { Type } from "typebox";
 import { installChain } from "../src/chain.ts";
@@ -226,6 +227,8 @@ for (const error of [
   '504 {"error":{"message":"Authentication service timeout","type":"AI_APICallError","param":{"statusCode":504,"isRetryable":true}}}',
   "503 permission service unavailable",
   '{"error":{"message":"Authentication backend unreachable","param":{"isRetryable":true}}}',
+  // Provider limits Pi classifies as non-retryable, without English quota wording.
+  ...Object.values(LIMIT_ERRORS),
 ]) {
   test(`standalone controller implements bounded sticky recovery: ${error}`, async () => {
     const f = await fixture(error, (pi) => installChain(pi, config(["a", "missing", "b"])));

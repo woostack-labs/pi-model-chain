@@ -19,13 +19,28 @@ import {
 import { Type } from "typebox";
 
 /** One scripted response. Requests beyond the script answer with text. */
-export type Step = "text" | "tool" | "e429" | "e503" | "usage" | "partial-usage" | "auth";
+export type Step =
+  | "text"
+  | "tool"
+  | "e429"
+  | "e503"
+  | "usage"
+  | "partial-usage"
+  | "auth"
+  | "ultra"
+  | "zai";
+/** Provider limits Pi itself refuses to retry, with no English "usage limit" or quota wording. */
+export const LIMIT_ERRORS = {
+  ultra: "429 Monthly Google AI Ultra allowance reached. Your allowance resets on the 1st.",
+  zai: '429 {"error":{"code":"1308","message":"已达到 5 小时的使用上限。您的限额将在 2026-12-17 18:00:00 重置。"}}',
+};
 const errors: Partial<Record<Step, string>> = {
   e429: "429 rate_limit_error: Too Many Requests",
   e503: "503 service unavailable",
   usage: "You've hit your usage limit (usage_limit_reached)",
   "partial-usage": "You've hit your usage limit (usage_limit_reached)",
   auth: "401 unauthorized",
+  ...LIMIT_ERRORS,
 };
 export interface Call {
   model: string;

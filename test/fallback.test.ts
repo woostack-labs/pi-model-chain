@@ -114,6 +114,16 @@ test("a usage limit with a half-streamed tool call switches at once and never ru
   assert.equal(s.h.users(), 2);
 });
 
+for (const step of ["ultra", "zai"] as const)
+  test(`a provider limit Pi does not retry switches at once: ${step}`, async (t) => {
+    const s = await start(t);
+    const calls = await s.turn("hit a plan limit", step, "text");
+    assert.deepEqual(models(calls), ["main/opus", "alt/sol"]);
+    assert.equal(calls[1].users, 1);
+    assert.equal(s.h.where(), SOL);
+    assert.equal(s.h.session.getLastAssistantText(), "answer from sol");
+  });
+
 test("a failed probe returns to the fallback in the same turn; a successful probe stays on the primary", async (t) => {
   const s = await start(t, { probe: 30 });
   await s.turn("hit the limit", "usage", "text");
