@@ -28,13 +28,16 @@ export function serializeConfig(config: Config): string {
     config.probeIntervalMinutes === undefined
       ? {}
       : { probeIntervalMinutes: config.probeIntervalMinutes };
-  return `${JSON.stringify({ version: 1, ...probe, chains }, null, 2)}\n`;
+  // Fallback-only files keep no empty chains object.
+  const named = Object.keys(chains).length || !config.fallbacks ? { chains } : {};
+  const fallbacks = config.fallbacks ? { fallbacks: { ...config.fallbacks } } : {};
+  return `${JSON.stringify({ version: 1, ...probe, ...named, ...fallbacks }, null, 2)}\n`;
 }
 
 /**
  * Validate and atomically replace the config file. `expected` is the content read when editing
  * began (undefined when there was no file); a different file on disk is never overwritten.
- * Saving no chains removes the file, because a config must name at least one chain.
+ * Saving no chains and no fallbacks removes the file, because a config must name at least one.
  */
 export async function writeConfigFile(
   link: string,
@@ -54,7 +57,7 @@ export async function writeConfigFile(
   });
   if (current !== expected)
     throw new Error(`${basename(path)} changed on disk; reopen /chain to edit the current file`);
-  if (!Object.keys(config.chains).length) {
+  if (!Object.keys(config.chains).length && !Object.keys(config.fallbacks ?? {}).length) {
     if (current !== undefined) await unlink(path);
     return undefined;
   }

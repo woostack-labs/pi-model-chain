@@ -79,6 +79,9 @@ async function start(options: { chain: boolean; subagents: boolean }): Promise<R
         chains: {
           parent: ["a", "b"].map((model) => ({ provider: "coexist", model, effort: "off" })),
         },
+        // The child's profile model has a real-model fallback in the parent's config. Child
+        // sessions load no ambient extensions, so only the profile's own c -> d fallback runs.
+        fallbacks: { "coexist/c:off": "coexist/b:off" },
       }),
     );
     const targets = ["c", "d"].map((id) => ({ provider: "coexist", id, effort: "off" }));
@@ -285,7 +288,8 @@ test(
       assert.deepEqual(delegated, delegateBaseline);
       const child = settledChild(both);
       assert.deepEqual(behavior(child), behavior(childBaseline));
-      // Child sessions load no ambient extensions: no pi-model-chain state or routing.
+      // Child sessions load no ambient extensions: no pi-model-chain state or routing, and no
+      // real-model fallback on top of the profile's own (c never falls back to b in the child).
       const transcript = await readFile(
         String((child as Child & { transcript?: string }).transcript),
         "utf8",

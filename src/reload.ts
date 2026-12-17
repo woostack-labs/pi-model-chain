@@ -19,6 +19,8 @@ export interface ReloadOptions {
   pollMs?: number;
   /** Where warnings go; defaults to a UI notification, or stderr without a UI. */
   warn?: (message: string) => void;
+  /** Validate the parsed file. Defaults to the global `model-chain.json` contract. */
+  parse?: (value: unknown) => Config;
 }
 
 /**
@@ -30,10 +32,13 @@ export interface ReloadOptions {
  */
 export function reloadOnChange(
   pi: ExtensionAPI,
-  path: string,
+  file: string | ((ctx: ExtensionContext) => string | undefined),
   target: ReloadTarget,
   options: ReloadOptions = {},
 ) {
+  // A function resolves the file per session; undefined there means no file to watch.
+  let path = typeof file === "string" ? file : "";
+  const parse = options.parse ?? parseConfig;
   const debounceMs = options.debounceMs ?? 250;
   const pollMs = options.pollMs ?? 2000;
   let ctx: ExtensionContext | undefined;
@@ -84,7 +89,7 @@ export function reloadOnChange(
         if (error.code === "ENOENT") return undefined;
         throw error;
       });
-      next = raw === undefined ? emptyConfig() : parseConfig(JSON.parse(raw));
+      next = raw === undefined ? emptyConfig() : parse(JSON.parse(raw));
     } catch (error) {
       const version = raw ?? `unreadable:${signature}`;
       if (version !== badVersion) {
@@ -135,16 +140,17 @@ export function reloadOnChange(
     }
   }
   function start() {
-    if (started || closed) return;
+    if (started || closed) return queue;
     started = true;
     // Catch edits made since the extension loaded the file; an unchanged file is a no-op.
-    void enqueue(read);
+    const first = enqueue(read);
     arm();
     poll = setInterval(() => {
       arm();
       void check();
     }, pollMs);
     poll.unref?.();
+    return first;
   }
   function close() {
     closed = true;
@@ -154,14 +160,21 @@ export function reloadOnChange(
     watcher = undefined;
   }
 
-  pi.on("session_start", (_event, context) => {
+  // The first read finishes before the session starts, so its first turn sees the file.
+  pi.on("session_start", async (_event, context) => {
     ctx = context;
-    start();
+    if (typeof file === "function" && !started) {
+      const resolved = file(context);
+      if (resolved === undefined) return;
+      path = resolved;
+    }
+    await start();
   });
   // A new run starts only after the previous one settled: catch up before it routes.
   pi.on("before_agent_start", async (_event, context) => {
     ctx = context;
     busy = false;
+    if (!path) return;
     await check();
     flush();
   });

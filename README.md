@@ -75,6 +75,35 @@ To check the first model every 30 minutes instead of every hour, add `"probeInte
 
 The [usage guide](docs/usage.md) covers the full setup, including the retry settings to leave alone.
 
+### Fallbacks for a selected model
+
+Pi warms the prompt cache only for the model you select. A chain is a virtual model, so a chain session never gets a warm cache. To keep a real model selected and still fall back, map it in `fallbacks`:
+
+```json
+{
+  "version": 1,
+  "fallbacks": {
+    "anthropic/claude-sonnet-4-5:high": "openai/gpt-4.1:off"
+  }
+}
+```
+
+Keys and values are `provider/model:effort`, and the effort is whatever follows the last `:`. With `anthropic/claude-sonnet-4-5` selected at `high`:
+
+- Three outage errors in a row, or one quota or usage-limit error, switch the session to `openai/gpt-4.1` at `off`. The failed request runs again there, without its failed drafts and without sending your message twice.
+- The fallback gets its own three attempts. If they fail too, the turn stops, and the next turn tries the primary once, then the fallback once.
+- On the fallback, the first turn after each probe interval (`probeIntervalMinutes`, default 60) tries the primary once. If it answers, the session stays on it.
+- Picking a model yourself starts over on that model. A fallback outside `--models` or `enabledModels` is never used: Pi warns once and stops instead.
+- `chain/<name>` selections ignore `fallbacks`.
+
+`/chain-status` and the footer show the primary, the fallback in use and the next probe. You can override fallbacks for one project or one process:
+
+- `<project>/.pi/model-chain.json` with only `fallbacks`, read in trusted projects and reloaded live.
+- `PI_MODEL_CHAIN_FALLBACKS='from=to,from=to'` in the environment. `from=` with nothing after it turns that mapping off.
+- `--model-fallback 'from=to,...'` on the command line, which beats the environment variable.
+
+Each layer overrides the one before it key by key. Child `pi` processes inherit the environment variable. [Configuration](docs/configuration.md#fallbacks-for-a-selected-model) has the details.
+
 ### Compaction per step
 
 Pi reads `compaction.modelOverrides` in `settings.json` for the selected model, which under a chain is `chain/<name>`, and applies it to every step. The chain extension also checks the entry for the step a turn is routed to, so each step can compact at its own point. Say step 1 has a 1M-token window and step 2 a 500K window, and both should compact at about 300k tokens:

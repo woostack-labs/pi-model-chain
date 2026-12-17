@@ -5,7 +5,6 @@ import {
   isRecoverableLength,
   isRetryableAssistantError,
   retryDelayMs,
-  type AssistantMessage,
   type Model,
   type Message,
 } from "@earendil-works/pi-ai";
@@ -17,6 +16,7 @@ import {
 import { readCatalog } from "./catalog.ts";
 import { stepReserveTokens } from "./compaction.ts";
 import { DEFAULT_PROBE_INTERVAL_MINUTES, fingerprint, identity, type Config } from "./config.ts";
+import { eligible, hasImages } from "./eligibility.ts";
 import { createChainManager, type ManagerDeps } from "./manager.ts";
 import { formatFooterStatus, formatStatus, RETRIES, type ChainView } from "./status.ts";
 import { readConfigFile, writeConfigFile } from "./store.ts";
@@ -48,45 +48,13 @@ interface State {
   probeTurn?: string;
 }
 const EXHAUSTED = "Model chain exhausted; the next turn tries each step once";
-function eligible(message: AssistantMessage): boolean {
-  if (message.stopReason !== "error" || isContextOverflow(message)) return false;
-  const error = message.errorMessage ?? "";
-  // Cancellations, refusals and explicit client-error statuses stay terminal whatever else the text says.
-  if (/\b(401|403|404|405|422)\b|refusal|content.policy|cancel|abort/i.test(error)) return false;
-  // A transient server status or a provider retry hint outranks auth-like wording, because gateways
-  // report upstream auth-service timeouts as 5xx with "authentication" in the message.
-  const transient = /\b(?:500|502|503|504|520|524)\b|"isRetryable"\s*:\s*true/i.test(error);
-  if (
-    !transient &&
-    /unauthori[sz]ed|authentication|permission|access.denied|forbidden/i.test(error)
-  )
-    return false;
-  // Providers can report credit/usage exhaustion in a 400 invalid_request_error envelope.
-  if (
-    /insufficient_quota|quota (?:exceeded|exhausted)|exhausted quota|out of (?:budget|credits)|(?:insufficient|exhausted) credits|credits exhausted|credit balance|payment required|billing|usage.limit|usage limit|available balance|GoUsageLimitError|FreeUsageLimitError/i.test(
-      error,
-    )
-  )
-    return true;
-  if (/\b400\b|invalid.request/i.test(error)) return false;
-  return (
-    transient ||
-    isRetryableAssistantError(message) ||
-    /connection reset|socket hang up|premature close|interrupted stream|network error/i.test(error)
-  );
-}
-function hasImages(messages: readonly Message[]): boolean {
-  return messages.some(
-    (message) =>
-      Array.isArray(message.content) && message.content.some((block) => block.type === "image"),
-  );
-}
-
 export interface ChainOptions {
   /** Config file the /chain manager reads and writes; without it the manager is read-only. */
   path?: string;
   /** Clock for probe timing, in epoch milliseconds. Defaults to `Date.now`. */
   now?: () => number;
+  /** Real-model fallback status for `/chain-status`, when one applies to the selected model. */
+  fallbackStatus?: (ctx: ExtensionContext) => string[] | undefined;
 }
 
 export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOptions = {}) {
@@ -644,8 +612,10 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
   function report(ctx: ExtensionContext, chain?: string, problem = problemFor(ctx, chain)) {
     const current = chain ? view(ctx, chain) : undefined;
     const warning = providerRetryWarning();
+    const fallback = options.fallbackStatus?.(ctx);
     const content = formatStatus({
       view: current,
+      fallback,
       chains: Object.keys(config.chains),
       problem,
       warning,
@@ -663,6 +633,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
             chain: chain ?? null,
             state: current?.state ?? null,
             nextProbe: current?.nextProbe ?? null,
+            fallback: fallback ?? null,
             problem: problem ?? null,
             warning: warning ?? null,
           },
@@ -681,7 +652,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
     },
   });
   pi.registerCommand("chain-status", {
-    description: "Show the selected chain's steps, retry budget and setup on this branch",
+    description: "Show the selected chain or model fallback, its retry budget and next probe",
     handler: async (_args, ctx) => report(ctx, selected(ctx)),
   });
   pi.registerCommand("chain", {
