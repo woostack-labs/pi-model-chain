@@ -54,7 +54,7 @@
     "@earendil-works/pi-tui": "1.9.0",
     "@howarewoo/pi-subagents": "0.5.3",
     "@types/node": "26.6.12",
-    "oxfmt": "0.82.0",
+    "oxfmt": "0.83.0",
     "oxlint": "1.97.0",
     "typebox": "1.4.10",
     "typescript": "7.0.2"
