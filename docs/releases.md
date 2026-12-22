@@ -12,16 +12,14 @@ Pushing a `vX.Y.Z` tag publishes to npm and creates the GitHub release, through 
 
 ## Release
 
-1. Pick the next stable version. Prereleases are not supported. On a new branch from the latest `main`, with full history:
+1. Pick the next stable version. Prereleases are not supported. On a new branch from the latest `main`, set the version and list what was merged since the last release:
 
    ```sh
-   git fetch --tags
    npm version X.Y.Z --no-git-tag-version
-   npm run changelog:generate -- --from vPREVIOUS --dry-run
-   npm run changelog:generate -- --from vPREVIOUS
+   gh api repos/woostack-labs/pi-model-chain/releases/generate-notes -f tag_name=vX.Y.Z -f target_commitish=main -f previous_tag_name=vPREVIOUS --jq .body
    ```
 
-2. Edit the new section in `CHANGELOG.md` for readers. Add migration steps for every breaking change, and clear `Unreleased` notes that were copied into it. Leave older sections alone.
+2. Add a `## [X.Y.Z]` section to `CHANGELOG.md` by hand, including anything under `## [Unreleased]`. Say what changed for users, which Pi versions work and any steps to take. Don't list commits or pull requests: GitHub adds that list to the release page. Leave older sections alone.
 3. Run `npm ci --ignore-scripts`, `npm run check`, `npm run release:check` and `npm run test:package`. Open a pull request titled `chore: release X.Y.Z` and merge it.
 4. Tag the merged commit and push the tag. Never move or reuse a release tag.
 

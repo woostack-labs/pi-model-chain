@@ -16,8 +16,7 @@ Run one test file with `node --test test/<name>.test.ts`. `npm run format` and `
 
 ## Pull requests
 
-- Title: `type(optional-scope)!: description`, for example `feat(chain): add chain status`. Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`, `style`.
+- Give the pull request a Conventional Commit title, for example `feat(chain): add chain status`. The release notes list it as written. Mark a breaking change with `!`.
 - Describe what changes for users, and how to migrate, in the body.
-- Mark a breaking change with `!`, and add a `BREAKING CHANGE:` note to the squash commit body when merging. Check the final squash title and body: the release notes are generated from them.
 - Don't edit `CHANGELOG.md`, except in a [release](docs/releases.md) pull request. Never rewrite older entries.
 - Say each thing once in the docs, and keep contributor pages under 4 KB.
