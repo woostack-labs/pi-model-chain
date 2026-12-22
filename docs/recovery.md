@@ -1,76 +1,45 @@
-# Recovery and safety boundaries
+# Recovery and safety
 
-Which failures move a chain to its next target, how retries are counted, and what the extension does and does not guarantee.
+Which failures move a chain to its next step, how retries are counted, and what the extension does and does not guarantee.
 
-- **Eligible failures:** Pi's public transient provider/transport classifier,
-  interrupted connections/streams, and recognized quota/billing/credit-limit
-  errors, including every provider limit Pi itself refuses to retry (for example a
-  Google AI Ultra monthly allowance or a Z.ai `1308` usage-limit code). Error text is provider-dependent; unrecognized failures stop instead
-  of guessing. Authentication/permission failures, invalid requests, refusals,
-  cancellation and tool failures do not trigger fallback. A transient server status
-  (500, 502, 503, 504, 520, 524) or a provider `isRetryable: true` hint stays eligible
-  even when the message mentions authentication or permission, such as a 504
-  "Authentication service timeout"; 401/403 stay terminal.
-- **Exact retry budget:** state tracks failures by physical target, not Pi's
-  native retry counter. Each target gets one initial attempt plus two retries
-  regardless of `retry.enabled` or `retry.maxRetries`. Before a native retry
-  could exceed three attempts, the virtual router advances. Quota failures,
-  disabled native retries and remaining-budget recovery use the public
-  settlement boundary. This also gives a backup its full two retries when a
-  native counter carries over from a primary. If `retry.provider.maxRetries` is
-  set above `0`, the extension warns once and reports it in `/chain-status`
-  without modifying your settings.
-- **Backoff and cancellation:** boundary recovery defers backoff to the next router
-  invocation, where Pi provides a live abort signal. Escape/abort cancels that
-  wait; it cannot dispatch another provider request or automatically resume it.
-- **Stream/tool safety:** failed drafts remain in raw session history but supported
-  `context_edit` entries omit them from future model projection. Incomplete calls
-  in a failed draft do not execute; earlier completed tool/result pairs remain and
-  their SDK invocations are not replayed. A model may independently request a
-  similar action later: this is not an exactly-once external-side-effect guarantee.
-- **Capabilities:** unsupported image targets are skipped rather than receiving
-  fallback-generated placeholders. A warning records differing context/image
-  capabilities. Pi still owns native image preparation and context compaction
-  (the extension only cancels a threshold compaction the routed step does not need by
-  its own settings; see [compaction per step](configuration.md#compaction-per-step));
-  the extension does not truncate messages to force a fallback to fit. Context
-  overflow remains Pi's native recovery, not a fallback-eligible failure.
-- **Returning to step 1:** on a later step, the first turn after the probe interval
-  (`probeIntervalMinutes`, default 60) since the switch or the last probe sends one
-  request to step 1. The probe can run on the user request or, if the interval ends
-  during the turn, on a tool-loop continuation, but at most once per user message. A
-  probe runs only while the current step has no failures in progress. If step 1 answers, the chain stays on step 1. If it fails, the failed draft
-  is omitted from the context and the current step answers the same turn with no
-  backoff of its own (Pi's native retry may still apply its delay) and without spending
-  any of its retries, so each probe costs at most one failed call. Neither the request that
-  hands a failed probe back nor later tool rounds probe again in that turn, so
-  `probeIntervalMinutes: 0` probes once per user message. A step 1 that is
-  missing, unauthenticated or cannot take the conversation's images is not called; the
-  interval restarts. A terminal probe failure (for example 401) stops the turn like any
-  terminal failure; the chain stays on its current step.
-- **Persistence:** branch-local custom entries store target identity, a chain
-  fingerprint, failure count, skips, the exhaustion state and the time of the last
-  switch or probe. A chain state saved by an earlier version without that time
-  probes step 1 on its next turn. State survives
-  reload, resume, compaction and tree navigation. Sessions and chains do not share
-  a health cache. Selecting a physical model suspends this controller.
-- **Exhaustion:** when every step has failed, the turn ends. The next user turn tries
-  each step once, in order from step 1, with no retries and no extension backoff
-  (Pi's native retry may still apply its delay). Each failed draft is omitted from the
-  context. The first step that answers becomes the current step with its normal
-  retry budget, and the turn continues on it. If every step fails again, the chain
-  stays exhausted, so a turn while every provider is down costs at most one failed
-  call per step. Retries and continuations inside an exhausted turn send no further
-  calls. Status retains the final attempted target and failure count.
-- **Direct requests:** compaction/summary and third-party direct registry calls use
-  the active target read-only. They do not retry/advance the chain, initialize its
-  state, or modify its counters. An unavailable active target stops a direct call.
-- **Cost and attribution:** retries may incur charges. Native assistant messages
-  retain physical provider/model/effort and known usage. Missing failed-attempt
-  usage is unknown, not measured zero cost. Status never dumps prompts or keys;
-  normal Pi transcript storage still contains the conversation and raw failures.
+## Which failures count
 
-The `/chain`, `/chain-status` and `/chain-reset` commands have no model-facing tool
-counterpart. Reset rejects while busy. In non-UI modes, status and reset print the same
-readable summary as a custom message (with structured `details`); route decisions,
-capability warnings and raw errors are available in session entries.
+These failures are retried and can move the chain on:
+
+- provider outages and dropped connections, as Pi itself classifies them;
+- quota, billing and credit errors, including every provider limit that Pi refuses to retry (for example a Google AI Ultra monthly allowance or a Z.ai `1308` usage-limit code);
+- a server status of 500, 502, 503, 504, 520 or 524, or a provider `isRetryable: true` hint, even when the message mentions authentication or permission.
+
+Login and permission errors, invalid requests, refusals and cancellations stop the turn, and so does any 401, 403, 404, 405 or 422 status. A failed tool call never moves the chain. Error text differs between providers, so an error the extension doesn't recognize also stops the turn. When a conversation no longer fits the model, Pi's own compaction handles it.
+
+## Retries
+
+Each step gets one attempt and two retries for these failures, then the chain moves on. Pi's own retry count doesn't change that, so a backup gets its full two retries even when Pi has already used some on the step before. Pi's [retry settings](configuration.md#pis-retry-settings) only change the wait between attempts. Pi's own retry delay can also apply after a failed probe or while every step is down.
+
+Pressing Escape during that wait cancels it. No further request goes out, and the turn doesn't resume by itself.
+
+A step is skipped, without using a retry, when its model is missing from Pi's catalogue, has no login, or can't take the images in the conversation. The extension never converts images or shortens messages to make a step fit. It warns once if the steps differ in context size or image support.
+
+## Returning to step 1
+
+On a later step, the first model request after the probe interval ([`probeIntervalMinutes`](configuration.md), default 60) goes to step 1 instead. The interval counts from the switch or the last probe. There is at most one probe per user message, and none while the current step is retrying.
+
+If step 1 answers, the chain stays on it. If it fails, the current step answers the same turn without spending any of its retries, so a probe costs at most one failed call. A failure that stops the turn, such as a 401, still stops it, and the chain stays on its current step. A step 1 that would be skipped is not called; the interval starts again.
+
+## When every step fails
+
+The turn ends. The next user turn tries each step once, in order from step 1, with no retries. The first one that answers becomes the current step with its normal retries. If they all fail again, the chain stays exhausted, so a turn while everything is down costs one failed call per step.
+
+## Drafts and tool runs
+
+A failed draft stays in the session history but is left out of what later models see. A half-finished tool call in a failed draft never runs. Tool calls that completed earlier keep their results and are not run again, though a later model may ask for a similar action itself. This is not an exactly-once guarantee for effects outside Pi.
+
+## What a session remembers
+
+Each session branch stores its own step, failure count, skipped steps and last probe time. That survives reload, resume, compaction and moving around the session tree. Sessions and chains don't share what they learn about a provider. Selecting a single model suspends the chain.
+
+Compaction, summaries and direct calls from other extensions use the current step as it is. They never retry, move the chain or change its counters, and they fail if that step is unavailable.
+
+## Cost
+
+Retries can cost money. Each answer records the real provider, model, effort and known usage. Missing usage on a failed attempt means unknown, not free. `/chain-status` never prints prompts or keys, but Pi's session files hold the conversation and the raw errors.
