@@ -4,10 +4,11 @@ How maintainers release `@howarewoo/pi-model-chain`, and how to recover from a b
 
 Pushing a `vX.Y.Z` tag publishes to npm and creates the GitHub release, through [`release.yml`](https://github.com/woostack-labs/pi-model-chain/blob/main/.github/workflows/release.yml). Merging to `main` publishes nothing.
 
-**Before the next release (owner):** the repository moved to `woostack-labs`, and two settings need checking.
+**Before the next release (owner):** the repository moved to `woostack-labs`, and three settings need checking.
 
 - On npm, under the package's **Settings → Trusted publishing**, the GitHub Actions publisher must be organization `woostack-labs`, repository `pi-model-chain`, workflow `release.yml`, environment `npm`.
 - On GitHub, the ruleset for `v*` tags must list the owner under **Bypass list**. Without that, nobody can push a release tag.
+- On GitHub, the branch protection for `main` must require `check (22.19.0)`. It requires only `check (24)` today.
 
 ## Release
 
@@ -38,7 +39,7 @@ These live in GitHub and npm settings, not in this repository:
 
 - The `npm` environment needs the owner's approval and accepts only `v*` tags. GitHub creates a missing environment without any protection.
 - Only the owner can create, move or delete `v*` tags.
-- `main` takes changes only through pull requests with passing checks.
+- `main` takes changes only through pull requests, and requires `check (22.19.0)` and `check (24)`. The release workflow tests only Node 24.
 - Publishing uses npm trusted publishing. Don't add an npm token: the publish script refuses to run with one.
 - Don't create a new repository at `howarewoo/pi-model-chain`. Links in published versions rely on GitHub's redirect from it.
 

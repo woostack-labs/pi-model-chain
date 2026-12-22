@@ -102,6 +102,7 @@ For `reserveTokens`, the step's own entry wins, then the `chain/<name>` entry, t
 Pi starts a compaction, and the extension can only cancel one that the step doesn't need yet. That sets these limits:
 
 - The `chain/<name>` entry must carry the largest `reserveTokens` of any step, because Pi never compacts earlier than that entry allows.
+- Give each step with a smaller context window its own entry. Without one it inherits the `chain/<name>` `reserveTokens`, which can be larger than its whole window, and then it compacts on every turn.
 - A project setting that overrides a step's model needs its own `chain/<name>` entry in that project too, with at least the same `reserveTokens`.
 - `keepRecentTokens` can't be set per step. Pi uses the `chain/<name>` entry's value, or its ordinary setting.
 - Each cancelled compaction shows `Auto-compaction cancelled` in interactive mode and reaches other extensions as an aborted `session_compact_failed` event.
