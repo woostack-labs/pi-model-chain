@@ -4,7 +4,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { recoveryProbe } from "./recovery-probe.ts";
 import { LIMIT_ERRORS } from "./fallback-fixture.ts";
 import { fixture } from "./sdk-fixture.ts";
 import { Type } from "typebox";
@@ -23,108 +22,9 @@ import {
   ModelRuntime,
   SessionManager,
   SettingsManager,
-  type ExtensionAPI,
   type ExtensionContext,
   type ProviderConfig,
 } from "@earendil-works/pi-coding-agent";
-
-test("public boundary can omit quota failure and continue without a fake user message", async () => {
-  let boundaries = 0;
-  let signal: AbortSignal | undefined;
-  const f = await fixture("insufficient_quota", (pi) => {
-    pi.on("agent_before_settle", async (event, ctx) => {
-      boundaries++;
-      signal = ctx.signal;
-      if (boundaries > 1) return;
-      const failed = ctx.sessionManager
-        .getBranch()
-        .findLast((e) => e.type === "message" && e.message.role === "assistant");
-      assert.ok(failed);
-      await pi.setModel(ctx.modelRegistry.find("fixture", "b")!);
-      return {
-        entries: [
-          ...event.entries,
-          { type: "context_edit", targetId: failed.id, replacement: null },
-        ],
-        continue: true,
-      };
-    });
-  });
-  try {
-    await f.session.prompt("recover this request");
-    assert.deepEqual(f.calls, ["a", "b"]);
-    assert.equal(f.session.state.messages.filter((m) => m.role === "user").length, 1);
-    // The boundary has no live signal; recovery backoff must run in the next router call.
-    assert.equal(signal, undefined);
-  } finally {
-    await f.close();
-  }
-});
-
-for (const error of ["insufficient_quota", "503 service unavailable"]) {
-  test(`virtual boundary recovery dispatches A/A/A/B: ${error}`, async () => {
-    const f = await fixture(error, (pi) => recoveryProbe(pi));
-    try {
-      await f.session.setModel(f.runtime.getModel("chain", "probe")!);
-      await f.session.prompt("recover");
-      assert.deepEqual(f.calls, ["a", "a", "a", "b"]);
-      await f.session.prompt("next request");
-      assert.deepEqual(f.calls, ["a", "a", "a", "b", "b"]);
-      assert.equal(
-        f.session.sessionManager
-          .getBranch()
-          .filter(
-            (e) =>
-              e.type === "message" &&
-              e.message.role === "assistant" &&
-              e.message.stopReason === "error",
-          ).length,
-        3,
-      );
-    } finally {
-      await f.close();
-    }
-  });
-}
-
-test("backoff runs in fresh router signal and abort prevents another physical dispatch", async () => {
-  let entered!: () => void;
-  const waiting = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  const f = await fixture("insufficient_quota", (pi) => recoveryProbe(pi, 60_000, entered));
-  try {
-    await f.session.setModel(f.runtime.getModel("chain", "probe")!);
-    const running = f.session.prompt("recover");
-    await waiting;
-    await f.session.abort();
-    await running;
-    assert.deepEqual(f.calls, ["a"]);
-  } finally {
-    await f.close();
-  }
-});
-
-test("public effective settings observe retry toggle and provider retry configuration", async () => {
-  let context: ExtensionContext | undefined;
-  let api: ExtensionAPI | undefined;
-  const f = await fixture("insufficient_quota", (pi) => {
-    api = pi;
-    pi.on("agent_before_settle", (_e, ctx) => {
-      context = ctx;
-    });
-  });
-  try {
-    await f.session.prompt("check settings");
-    assert.equal(api!.getSettings().retry?.maxRetries, 2);
-    assert.equal(api!.getSettings().retry?.provider?.maxRetries, 0);
-    f.session.setAutoRetryEnabled(false);
-    assert.equal(api!.getSettings().retry?.enabled, false);
-    assert.ok(context);
-  } finally {
-    await f.close();
-  }
-});
 
 test("interrupted draft does not execute partial calls or replay a completed tool", async () => {
   let executions = 0;

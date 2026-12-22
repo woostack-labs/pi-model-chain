@@ -65,7 +65,6 @@ export function reloadOnChange(
       (error: NodeJS.ErrnoException) =>
         error.code === "ENOENT" ? "missing" : `error:${error.code}`,
     );
-  const canonical = (config: Config) => serializeConfig(config);
 
   function install(next: Config) {
     try {
@@ -78,7 +77,7 @@ export function reloadOnChange(
     if (!pending || busy) return;
     const next = pending;
     pending = undefined;
-    if (canonical(next) !== canonical(target.current())) install(next);
+    if (serializeConfig(next) !== serializeConfig(target.current())) install(next);
   }
   async function read() {
     signature = await fileSignature();
@@ -103,7 +102,7 @@ export function reloadOnChange(
       return;
     }
     badVersion = undefined;
-    if (canonical(next) === canonical(pending ?? target.current())) return;
+    if (serializeConfig(next) === serializeConfig(pending ?? target.current())) return;
     pending = next;
     flush();
   }
@@ -186,5 +185,5 @@ export function reloadOnChange(
     flush();
   });
   pi.on("session_shutdown", () => close());
-  return { check, close, settled: () => queue };
+  return { check, close };
 }

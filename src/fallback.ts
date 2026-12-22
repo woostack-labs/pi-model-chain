@@ -453,7 +453,6 @@ export function installFallback(pi: ExtensionAPI, options: FallbackOptions = {})
     setFallbacks(layer: "global" | "home", fallbacks: Record<string, string> | undefined) {
       layers[layer] = fallbacks;
     },
-    mappings,
     status,
     view,
     state: () => state,

@@ -20,7 +20,7 @@ function piProviderLimit(error: string): boolean {
 /** Credit, quota or usage-limit exhaustion, which providers can report in any status envelope. */
 export function quotaExhausted(error: string): boolean {
   return (
-    /insufficient_quota|quota (?:exceeded|exhausted)|exhausted quota|out of (?:budget|credits)|(?:insufficient|exhausted) credits|credits exhausted|credit balance|payment required|billing|usage.limit|usage limit|available balance|GoUsageLimitError|FreeUsageLimitError/i.test(
+    /insufficient_quota|quota (?:exceeded|exhausted)|exhausted quota|out of (?:budget|credits)|(?:insufficient|exhausted) credits|credits exhausted|credit balance|payment required|billing|usage.limit|available balance|GoUsageLimitError|FreeUsageLimitError/i.test(
       error,
     ) || piProviderLimit(error)
   );

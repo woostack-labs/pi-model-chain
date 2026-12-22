@@ -121,7 +121,7 @@ export function parseConfig(value: unknown): Config {
       const id = JSON.stringify([target.provider, target.model, target.effort]);
       if (seen.has(id)) throw new Error(`Duplicate target in ${name}`);
       seen.add(id);
-      return { provider: target.provider, model: target.model, effort: target.effort };
+      return target;
     });
   }
   const fallbacks = value.fallbacks === undefined ? undefined : parseFallbacks(value.fallbacks);

@@ -69,13 +69,7 @@ const summarize = (messages: Context["messages"]) =>
     .join(" ");
 
 /** Real-looking models: `main/opus` and `main/sonnet` with prompt caching, `alt/sol` without. */
-function provider(
-  name: string,
-  ids: string[],
-  cache: boolean,
-  script: Step[],
-  calls: Call[],
-): ProviderConfig {
+function provider(ids: string[], cache: boolean, script: Step[], calls: Call[]): ProviderConfig {
   return {
     api: "openai-completions",
     apiKey: "fixture-not-a-secret",
@@ -197,8 +191,8 @@ export async function harness(options: {
     modelsPath: null,
     refreshOnCreate: false,
   });
-  runtime.registerProvider("main", provider("main", ["opus", "sonnet"], true, script, calls));
-  runtime.registerProvider("alt", provider("alt", ["sol"], false, script, calls));
+  runtime.registerProvider("main", provider(["opus", "sonnet"], true, script, calls));
+  runtime.registerProvider("alt", provider(["sol"], false, script, calls));
   const counter = (pi: ExtensionAPI) =>
     pi.registerTool({
       name: "counter",
