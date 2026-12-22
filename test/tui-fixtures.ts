@@ -26,7 +26,6 @@ export const KEY = {
   enter: "\r",
   esc: "\x1b",
   tab: "\t",
-  shiftTab: "\x1b[Z",
   shiftUp: "\x1b[1;2A",
   shiftDown: "\x1b[1;2B",
   ctrl: (letter: string) => String.fromCharCode(letter.charCodeAt(0) - 96),
