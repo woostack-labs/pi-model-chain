@@ -184,6 +184,8 @@ async function start(options: { chain: boolean; subagents: boolean }): Promise<R
         tools: ["read", ...(options.subagents ? ["delegate_task", "delegate_coordinate"] : [])],
       })
     ).session;
+    // `pi --list-models` and `pi --model chain/<name>` need chains before any session starts.
+    if (options.chain) assert.ok(runtime.getModel("chain", "parent"), "chains register at load");
     await session.bindExtensions({
       mode: "print",
       onError: (error) => {
