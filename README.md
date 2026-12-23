@@ -28,7 +28,7 @@ Chains apply to the main Pi session only. Subagents from [pi-subagents](https://
 pi install npm:@howarewoo/pi-model-chain
 ```
 
-It needs Node 22.19 or newer. Each release is tested with the Pi version pinned in its [package.json](package.json); other Pi versions haven't been tested. Extensions run with the same system permissions as Pi, so review the source before installing.
+It needs Node 22.19 or newer. Each release is tested with the Pi version pinned in its [package.json](package.json). The [changelog](CHANGELOG.md) says which other versions were tested. Extensions run with the same system permissions as Pi, so review the source before installing.
 
 The project is actively maintained, with releases below 1.0. A minor release can change behavior, so read the [update notes](docs/installation.md#updates-and-rollback) before upgrading.
 

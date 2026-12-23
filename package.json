@@ -1,6 +1,6 @@
 {
   "name": "@howarewoo/pi-model-chain",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Pi extension for named model chains: ordered fallback targets with bounded retries, sticky backups and branch-persisted state.",
   "keywords": [
     "fallback",
