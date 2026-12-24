@@ -2,6 +2,76 @@
 
 ## [Unreleased]
 
+## [0.3.0]
+
+A chain on a backup model now goes back to its first model by itself, and a single model can
+have a fallback without a chain. Your `model-chain.json`, settings and saved sessions keep
+working. To update, install the new version, then restart Pi or run `/reload`.
+
+### Breaking change: chains go back to step 1 by themselves
+
+In 0.2.0, a chain that moved to a backup stayed there until you ran `/chain-reset`. Now, after
+an hour on a backup, the next request goes to step 1 first:
+
+- If step 1 answers, the chain stays on it.
+- If step 1 has an outage or quota error, the backup answers the same message. This costs one
+  failed call and none of the backup's retries, and happens at most once per message.
+- If step 1 fails with an error that stops a chain, such as an expired login, the turn stops
+  and the chain stays on the backup.
+
+`probeIntervalMinutes` in `model-chain.json` sets the wait, in whole minutes, for all your
+chains. The default is `60`, and `0` tries step 1 on every message. You can't turn the check
+off, but a large number makes it rare. `/chain-status` shows when the next one is due.
+
+### New
+
+- **A fallback for a single model.** Map a model to another one under `fallbacks` in
+  `model-chain.json`. Pi switches after three outage errors in a row, or at once when you hit a
+  quota, and tries the first model again after `probeIntervalMinutes`. Unlike a chain, this
+  lets Pi keep the prompt cache warm. You can override it per project or per run. See
+  [the guide](https://github.com/woostack-labs/pi-model-chain/blob/v0.3.0/docs/configuration.md#fallbacks-for-a-selected-model).
+- **Edits apply without a restart.** Changes to `model-chain.json` reach running Pi sessions
+  within a few seconds. A turn in progress finishes on the old steps. If the file is invalid,
+  Pi warns you and keeps the last valid version.
+- **Compaction settings per step.** If Pi's `settings.json` has a `compaction.modelOverrides`
+  entry for a step's own model, its `reserveTokens` now applies while the chain is on that
+  step. It can only make compaction happen later than the `chain/<name>` entry does. See
+  [the limits](https://github.com/woostack-labs/pi-model-chain/blob/v0.3.0/docs/configuration.md#compaction-per-step).
+
+### Changed
+
+- After every step has failed, your next message tries each step once, in order, and the chain
+  continues on the first one that answers. Before, it refused every message until
+  `/chain-reset`.
+- If you edit the steps of a chain that a session is using, the session starts again at the new
+  step 1 and tells you. Before, it also needed `/chain-reset`.
+
+### Fixed
+
+- A temporary server error (500, 502, 503, 504, 520 or 524) is retried, and can move the chain
+  on, even when its text mentions authentication or permission. Before, it stopped the chain.
+  Real login and permission errors still do.
+- Usage limits that Pi itself won't retry, such as Z.ai's error 1308 or the Google AI Ultra
+  monthly allowance, now move the chain on instead of stopping it.
+
+### Pi versions
+
+Works with Pi 1.6.0 to 1.11.0. We ran the tests on every Pi release in that range, with
+scripted providers rather than live models. Node 22.19 or newer is still required.
+
+### When you update
+
+- A session that is already on a backup tries step 1 on its next message. One whose steps have
+  all failed tries each step once.
+- If you already have a `compaction.modelOverrides` entry for a model that is also a chain step,
+  that chain may now compact later than before.
+- To go back to 0.2.0, first remove `probeIntervalMinutes` and `fallbacks` from
+  `model-chain.json`. If the file has no chains, delete it instead. Version 0.2.0 doesn't load
+  a file that contains those fields or has no chains.
+- The project moved to [woostack-labs/pi-model-chain](https://github.com/woostack-labs/pi-model-chain)
+  on GitHub. The npm package name is the same, and the old GitHub address redirects, so existing
+  installs keep working.
+
 ## [0.2.0]
 
 Chains now work with Pi's default retry settings, so you no longer need to change
