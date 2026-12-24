@@ -57,9 +57,7 @@ off, but a large number makes it rare. `/chain-status` shows when the next one i
 ### Pi versions
 
 Works with Pi 1.6.0 to 1.11.0. We ran the tests on every Pi release in that range, with
-scripted providers rather than live models. One part of the new single-model fallback needs Pi
-1.9.0: switching at once on the Google AI Ultra monthly allowance. On older versions, that
-switch takes three failed attempts. Node 22.19 or newer is still required.
+scripted providers rather than live models. Node 22.19 or newer is still required.
 
 ### When you update
 
@@ -68,7 +66,8 @@ switch takes three failed attempts. Node 22.19 or newer is still required.
 - If you already have a `compaction.modelOverrides` entry for a model that is also a chain step,
   that chain may now compact later than before.
 - To go back to 0.2.0, first remove `probeIntervalMinutes` and `fallbacks` from
-  `model-chain.json`. Version 0.2.0 doesn't load a file that contains them.
+  `model-chain.json`. If the file has no chains, delete it instead. Version 0.2.0 doesn't load
+  a file that contains those fields or has no chains.
 - The project moved to [woostack-labs/pi-model-chain](https://github.com/woostack-labs/pi-model-chain)
   on GitHub. The npm package name is the same, and the old GitHub address redirects, so existing
   installs keep working.
