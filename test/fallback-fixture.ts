@@ -26,6 +26,10 @@ export type Step =
   | "e503"
   | "usage"
   | "partial-usage"
+  | "aborted"
+  | "billing"
+  | "credits"
+  | "friendly429"
   | "auth"
   | "ultra"
   | "zai";
@@ -40,6 +44,9 @@ const errors: Partial<Record<Step, string>> = {
   usage: "You've hit your usage limit (usage_limit_reached)",
   "partial-usage": "You've hit your usage limit (usage_limit_reached)",
   auth: "401 unauthorized",
+  billing: "billing limit",
+  credits: "out of credits",
+  friendly429: "You have hit your ChatGPT usage limit. Try again in ~10 min.",
   ...LIMIT_ERRORS,
 };
 export interface Call {
@@ -69,9 +76,15 @@ const summarize = (messages: Context["messages"]) =>
     .join(" ");
 
 /** Real-looking models: `main/opus` and `main/sonnet` with prompt caching, `alt/sol` without. */
-function provider(ids: string[], cache: boolean, script: Step[], calls: Call[]): ProviderConfig {
+function provider(
+  ids: string[],
+  cache: boolean,
+  script: Step[],
+  calls: Call[],
+  streamEvent?: () => unknown,
+): ProviderConfig {
   return {
-    api: "openai-completions",
+    api: streamEvent ? "openai-codex-responses" : "openai-completions",
     apiKey: "fixture-not-a-secret",
     baseUrl: "https://invalid.example",
     models: ids.map((id) => ({
@@ -95,6 +108,7 @@ function provider(ids: string[], cache: boolean, script: Step[], calls: Call[]):
         context: summarize(context.messages),
         users: context.messages.filter((message) => message.role === "user").length,
       });
+      if (streamEvent) void options?.onProviderStreamEvent?.(streamEvent(), model);
       const error = errors[step];
       const message: AssistantMessage = {
         role: "assistant",
@@ -103,7 +117,8 @@ function provider(ids: string[], cache: boolean, script: Step[], calls: Call[]):
         model: model.id,
         timestamp: Date.now() + calls.length,
         content: [{ type: "text", text: error ? "abandoned draft" : `answer from ${model.id}` }],
-        stopReason: error ? "error" : step === "tool" ? "toolUse" : "stop",
+        stopReason:
+          step === "aborted" ? "aborted" : error ? "error" : step === "tool" ? "toolUse" : "stop",
         ...(error ? { errorMessage: error } : {}),
         usage: {
           input: 1000,
@@ -133,7 +148,8 @@ function provider(ids: string[], cache: boolean, script: Step[], calls: Call[]):
             partial: message,
           });
       }
-      if (error) stream.push({ type: "error", reason: "error", error: message });
+      if (step === "aborted") stream.push({ type: "error", reason: "aborted", error: message });
+      else if (error) stream.push({ type: "error", reason: "error", error: message });
       else stream.push({ type: "done", reason: message.stopReason as "stop", message });
       stream.end();
       return stream;
@@ -161,6 +177,7 @@ export interface Harness {
 
 export async function harness(options: {
   extensions: ExtensionFactory[];
+  streamEvent?: () => unknown;
   settings?: Record<string, unknown>;
   model?: string;
   thinkingLevel?: "off" | "low" | "medium" | "high" | "xhigh";
@@ -191,7 +208,10 @@ export async function harness(options: {
     modelsPath: null,
     refreshOnCreate: false,
   });
-  runtime.registerProvider("main", provider(["opus", "sonnet"], true, script, calls));
+  runtime.registerProvider(
+    "main",
+    provider(["opus", "sonnet"], true, script, calls, options.streamEvent),
+  );
   runtime.registerProvider("alt", provider(["sol"], false, script, calls));
   const counter = (pi: ExtensionAPI) =>
     pi.registerTool({

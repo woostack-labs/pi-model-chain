@@ -6,6 +6,7 @@ import {
   type ModelThinkingLevel,
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { admit, attemptService, type AttemptService } from "./attempt.ts";
 import {
   DEFAULT_PROBE_INTERVAL_MINUTES,
   identity,
@@ -181,7 +182,12 @@ export function installFallback(pi: ExtensionAPI, options: FallbackOptions = {})
     if (saved.fallback ? key === saved.fallback : key === saved.primary) state = saved;
   }
 
-  async function select(ctx: ExtensionContext, spec: string, fallback: boolean) {
+  async function select(
+    ctx: ExtensionContext,
+    spec: string,
+    fallback: boolean,
+    service?: AttemptService,
+  ) {
     const target = parseTarget(spec);
     const model = ctx.modelRegistry.find(target.provider, target.model);
     let problem: string | undefined;
@@ -202,6 +208,20 @@ export function installFallback(pi: ExtensionAPI, options: FallbackOptions = {})
     )
       problem = "outside the session model scope (--models or enabledModels)";
     if (problem || !model) return problem;
+    // Only a denial redirects a live turn here. A selection between turns is not
+    // an attempt: Pi can still cancel it before the next turn_start.
+    if (service) {
+      const before = state;
+      if (
+        !before ||
+        !(await admit(pi, service, model)) ||
+        ctx.signal?.aborted ||
+        state !== before ||
+        selection(ctx) !== inUse(before) ||
+        mappings()[before.primary] !== spec
+      )
+        return "unavailable";
+    }
     switching = true;
     try {
       if (!(await pi.setModel(model))) return "no configured authentication";
@@ -210,6 +230,17 @@ export function installFallback(pi: ExtensionAPI, options: FallbackOptions = {})
       switching = false;
     }
     return undefined;
+  }
+
+  function switchToFallback(current: FallbackState, to: string) {
+    state = {
+      ...current,
+      fallback: to,
+      failures: 0,
+      probing: false,
+      since: current.probing ? current.since : clock(),
+    };
+    save();
   }
 
   function detach() {
@@ -373,6 +404,30 @@ export function installFallback(pi: ExtensionAPI, options: FallbackOptions = {})
     }
     syncStatus(ctx);
   });
+  // Pi awaits turn_start before reading the selected model for each request, including
+  // native retries. By the context hook the physical model is already fixed.
+  pi.on("turn_start", async (_event, ctx) => {
+    if (!state || !ctx.model || ctx.signal?.aborted || selection(ctx) !== inUse(state)) return;
+    const current = state;
+    const mapped = mappings()[current.primary];
+    if (!mapped && !current.fallback) return;
+    const service = attemptService(pi);
+    if (!service) return;
+    const allowed = await admit(pi, service, ctx.model);
+    if (ctx.signal?.aborted || state !== current || selection(ctx) !== inUse(current))
+      return ctx.abort();
+    if (allowed) return;
+    if (onFallback(current)) return ctx.abort();
+    const to = current.probing ? current.fallback : mapped;
+    if (!to || mappings()[current.primary] !== to) return ctx.abort();
+    try {
+      if (await select(ctx, to, true, service)) return ctx.abort();
+    } catch {
+      return ctx.abort();
+    }
+    switchToFallback(current, to);
+    syncStatus(ctx);
+  });
   pi.on("message_end", async (event, ctx) => {
     const message = event.message;
     if (message.role !== "assistant") return;
@@ -420,18 +475,11 @@ export function installFallback(pi: ExtensionAPI, options: FallbackOptions = {})
       // A failed probe returns to the fallback in use; otherwise switch to the current mapping.
       const to = (state.probing ? state.fallback : undefined) ?? mapped;
       const problem = to ? await select(ctx, to, true) : "no fallback configured";
-      if (problem) {
+      if (!to || problem) {
         warnOnce(`Not falling back from ${state.primary} to ${to}: ${problem}`, ctx);
         result = exhaust(message, `${to} ${problem}`);
       } else {
-        state = {
-          ...state,
-          fallback: to,
-          failures: 0,
-          probing: false,
-          since: state.probing ? state.since : clock(),
-        };
-        save();
+        switchToFallback(state, to);
         action = "switch";
       }
     } else state = { ...state, failures };

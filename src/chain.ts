@@ -1,52 +1,28 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  getSupportedThinkingLevels,
   isContextOverflow,
   isRecoverableLength,
   isRetryableAssistantError,
   retryDelayMs,
   type Model,
-  type Message,
 } from "@earendil-works/pi-ai";
 import {
   convertToLlm,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { admit, attemptService } from "./attempt.ts";
 import { readCatalog } from "./catalog.ts";
+import { available, validate, type State } from "./chain-targets.ts";
 import { stepReserveTokens } from "./compaction.ts";
 import { DEFAULT_PROBE_INTERVAL_MINUTES, fingerprint, identity, type Config } from "./config.ts";
-import { eligible, hasImages } from "./eligibility.ts";
+import { eligible } from "./eligibility.ts";
 import { createChainManager, type ManagerDeps } from "./manager.ts";
 import { formatFooterStatus, formatStatus, RETRIES, type ChainView } from "./status.ts";
 import { readConfigFile, writeConfigFile } from "./store.ts";
 
 const ENTRY = "model-chain.state.v1";
 const STATUS_KEY = "model-chain";
-interface State {
-  version: 1;
-  chain: string;
-  fingerprint: string;
-  index: number;
-  target: string;
-  failures: number;
-  lastEntryId?: string;
-  exhausted: boolean;
-  pendingDelay: boolean;
-  warnedCapabilities?: boolean;
-  warnedProviderRetries?: boolean;
-  skipped: { target: string; reason: string }[];
-  /** When the chain last moved to a later step or probed step 1, in epoch milliseconds. */
-  since?: number;
-  /** The request in flight is a one-attempt probe of step 1. */
-  probing?: boolean;
-  /** The last probe failed eligibly: return to the current step at once, without backoff. */
-  probeFailed?: boolean;
-  /** After exhaustion, each step gets one attempt without retries or backoff until one answers. */
-  sweep?: boolean;
-  /** Entry ID of the user message whose turn last tried step 1: one probe per user turn. */
-  probeTurn?: string;
-}
 const EXHAUSTED = "Model chain exhausted; the next turn tries each step once";
 export interface ChainOptions {
   /** Config file the /chain manager reads and writes; without it the manager is read-only. */
@@ -147,65 +123,6 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
     if (providerRetries <= 0) return undefined;
     return `retry.provider.maxRetries is ${providerRetries}; provider-level retries run inside each attempt before chain failover. Set retry.provider.maxRetries to 0 for exact per-target retry budgets.`;
   }
-  function validate(ctx: ExtensionContext, chain: string) {
-    for (const target of config.chains[chain]) {
-      const model = ctx.modelRegistry.find(target.provider, target.model);
-      if (model?.api === "pi-virtual")
-        throw new Error(`Virtual target is forbidden: ${identity(target)}`);
-      if (
-        ctx.scopedModels.length &&
-        !ctx.scopedModels.some(
-          (scope) =>
-            scope.model.provider === target.provider &&
-            scope.model.id === target.model &&
-            (!scope.thinkingLevel || scope.thinkingLevel === target.effort),
-        )
-      )
-        throw new Error(`Unauthorized scoped target: ${identity(target)}`);
-      if (model && !getSupportedThinkingLevels(model).includes(target.effort))
-        throw new Error(`Unsupported exact effort: ${identity(target)}`);
-      if (model && (!(model.contextWindow > 0) || !(model.maxTokens > 0)))
-        throw new Error(`Unknown model limits: ${identity(target)}`);
-    }
-  }
-  function available(
-    ctx: ExtensionContext,
-    chain: string,
-    state: State,
-    messages: readonly Message[],
-    activeOnly = false,
-  ): { state: State; model?: Model<string> } {
-    const targets = config.chains[chain];
-    const skipped = [...state.skipped];
-    for (
-      let index = state.index;
-      index < (activeOnly ? Math.min(state.index + 1, targets.length) : targets.length);
-      index++
-    ) {
-      const target = targets[index];
-      const model = ctx.modelRegistry.find(target.provider, target.model);
-      let reason: string | undefined;
-      if (!model) reason = "missing catalog model";
-      else if (!ctx.modelRegistry.hasConfiguredAuth(model)) reason = "no configured authentication";
-      else if (hasImages(messages) && !model.input.includes("image"))
-        reason = "image input unsupported";
-      if (reason) {
-        skipped.push({ target: identity(target), reason });
-        continue;
-      }
-      return {
-        model: model!,
-        state: {
-          ...state,
-          index,
-          target: identity(target),
-          failures: index === state.index ? state.failures : 0,
-          skipped,
-        },
-      };
-    }
-    return { state: { ...state, exhausted: true, skipped } };
-  }
   const registered = new Set<string>();
   /** Register the configured chains as `chain/<name>` models, removing chains that no longer exist. */
   function apply(next: Config) {
@@ -231,7 +148,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
         syncBoundaryHooks(ctx.model);
         const targets = config.chains[chain];
         if (!targets) throw new Error(`Chain ${chain} is no longer configured`);
-        validate(ctx, chain);
+        validate(ctx, targets);
         if (request.reason !== "direct" && stale(ctx, chain)) {
           // The saved state is replaced by the fresh state this request saves below.
           const notice = `Chain ${chain} changed; reset to step 1`;
@@ -295,9 +212,20 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
             { signal: request.signal },
           );
           // Scopes/auth may have changed while the cancellable wait ran.
-          validate(ctx, chain);
+          validate(ctx, targets);
         }
         request.signal?.throwIfAborted();
+        const direct = request.reason === "direct";
+        const service = !direct && attemptService(pi);
+        const allowed =
+          service &&
+          (async (model: Model<string>) => {
+            const ok = await admit(pi, service, model);
+            request.signal?.throwIfAborted();
+            if (config.chains[chain] !== targets) throw new Error("Chain changed during routing");
+            validate(ctx, targets);
+            return ok;
+          });
         // On a later step, a user turn tries step 1 once per probe interval: at most once per user
         // message, so tool-loop continuations and the request that hands a failed probe back to
         // this step never probe again in that turn. A failed probe spends none of this step's
@@ -318,20 +246,28 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
         ) {
           const probe = available(
             ctx,
-            chain,
+            targets,
             { ...state, index: 0, failures: 0, skipped: [] },
             request.messages,
             true,
           );
           state = { ...state, since: clock(), probeTurn: turn };
-          if (probe.model) {
+          if (probe.model && (!allowed || (await allowed(probe.model)))) {
             const next = { ...state, probing: true, pendingDelay: false };
             save(next);
             syncStatus(ctx, { chain, state: next });
             return { model: probe.model, thinkingLevel: targets[0].effort };
           }
         }
-        const result = available(ctx, chain, state, request.messages, request.reason === "direct");
+        let result = available(ctx, targets, state, request.messages, direct);
+        while (allowed && result.model && !(await allowed(result.model))) {
+          const next = { ...result.state, index: result.state.index + 1, failures: 0 };
+          result = available(ctx, targets, next, request.messages);
+          if (!result.model) {
+            ctx.abort();
+            throw new Error("No chain targets currently available");
+          }
+        }
         state = result.state;
         if (!result.model) {
           if (request.reason !== "direct") {
@@ -484,7 +420,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
           !eligible(last.message)
         )
           return;
-        validate(ctx, chain);
+        validate(ctx, config.chains[chain]);
         if (state.probeFailed) {
           // Native retry did not pick up the failed probe: continue on the current step now.
           const next = { ...state, pendingDelay: false };
@@ -501,7 +437,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
           failures: exhaustedTarget ? 0 : state.failures,
           pendingDelay: !state.sweep,
         };
-        const result = available(ctx, chain, next, event.context.llmMessages);
+        const result = available(ctx, config.chains[chain], next, event.context.llmMessages);
         next = moved(state, result.state);
         if (!result.model) {
           const exhausted: State = {
@@ -586,10 +522,10 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
     };
   }
   function resetChain(ctx: ExtensionContext, chain: string) {
-    validate(ctx, chain);
+    validate(ctx, config.chains[chain]);
     const result = available(
       ctx,
-      chain,
+      config.chains[chain],
       fresh(chain),
       convertToLlm(ctx.sessionManager.buildSessionProjection().messages),
     );
@@ -601,7 +537,7 @@ export function installChain(pi: ExtensionAPI, initial: Config, options: ChainOp
   function problemFor(ctx: ExtensionContext, chain?: string) {
     try {
       if (chain) {
-        validate(ctx, chain);
+        validate(ctx, config.chains[chain]);
         read(ctx, chain);
       }
       return undefined;
