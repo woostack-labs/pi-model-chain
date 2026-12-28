@@ -4,7 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 export const ATTEMPT_CHANNEL = "model-chain.attempt.v1";
 export type AttemptCandidate = Readonly<{ provider: string; model: string; api: string }>;
 export type AttemptOutcome =
-  | { kind: "success" | "aborted" | "other" }
+  | { kind: "success" | "aborted" | "other" | "rate-limited" }
   | { kind: "subscription-exhausted"; resetAt: number };
 export interface AttemptService {
   /** Return undefined to bypass, or capture the exact scope and lease in finish. */
@@ -33,6 +33,31 @@ function subscriptionReset(data: unknown): number | undefined {
   if (remaining > 0 && remaining <= 31 * 86_400_000) return resetAt;
 }
 
+// Pi preserves the Anthropic SDK's status + JSON error envelope. A 429 can also
+// mean a spend cap, so require an explicit throttle and skip more specific codes.
+function claudeRateLimit(text: string): boolean {
+  if (!text.startsWith("429 {")) return false;
+  try {
+    const body = JSON.parse(text.slice(4));
+    const error = body.error;
+    return (
+      body.type === "error" &&
+      error?.type === "rate_limit_error" &&
+      error.details == null &&
+      error.code == null &&
+      error.error_code == null &&
+      typeof error.message === "string" &&
+      /\brate limit(?:s|ed)?\b|\btoo many requests\b/i.test(error.message) &&
+      !/bill|credit|spend|budget|payment|balance|overage|funds/i.test(error.message) &&
+      !/auth|permission|forbidden|access denied|api key|overload|outage|unavailable|network error/i.test(
+        error.message,
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function attemptService(pi: ExtensionAPI): AttemptService | undefined {
   let service: AttemptService | undefined;
   const offer: OfferAttemptService = (candidate) => {
@@ -59,7 +84,10 @@ export async function admit(
   if (attempt === "unavailable") return false;
   if (!attempt) return true;
 
+  const matches = (event: AttemptCandidate) =>
+    event.provider === provider && event.model === id && event.api === api;
   let resetAt: number | undefined;
+  let limitedAt: number | undefined;
   const detach: (() => void)[] = [];
   const finish = async (outcome: AttemptOutcome) => {
     if (!detach.length) return;
@@ -73,15 +101,41 @@ export async function admit(
   if (api === "openai-codex-responses")
     detach.push(
       pi.on("provider_stream_event", (event) => {
-        if (event.provider === provider && event.model === id && event.api === api)
-          resetAt = subscriptionReset(event.data);
+        if (matches(event)) resetAt = subscriptionReset(event.data);
       }),
     );
+  if (provider === "anthropic" && api === "anthropic-messages") {
+    // Response events have no model ID and can include earlier provider retries.
+    // On HTTP failure Pi starts the message with the terminal SDK error, before
+    // fallback can annotate it at message_end. Require both signals on this turn.
+    let lastStatus: number | undefined;
+    detach.push(
+      pi.on("after_provider_response", ({ status }) => {
+        lastStatus = status;
+      }),
+      pi.on("message_start", ({ message }) => {
+        if (
+          message.role === "assistant" &&
+          matches(message) &&
+          message.stopReason === "error" &&
+          lastStatus === 429 &&
+          claudeRateLimit(message.errorMessage ?? "")
+        )
+          limitedAt = message.timestamp;
+      }),
+    );
+  }
   detach.push(
     pi.on("message_end", async ({ message }) => {
       if (message.role !== "assistant") return;
       if (message.stopReason === "aborted") return finish({ kind: "aborted" });
-      if (message.provider === provider && message.model === id && message.api === api) {
+      if (matches(message)) {
+        if (
+          message.stopReason === "error" &&
+          limitedAt !== undefined &&
+          limitedAt === message.timestamp
+        )
+          return finish({ kind: "rate-limited" });
         if (message.stopReason === "error" && resetAt && resetAt > Date.now())
           return finish({ kind: "subscription-exhausted", resetAt });
         if (["stop", "length", "toolUse"].includes(message.stopReason))
