@@ -77,6 +77,7 @@ In an interactive session, pick `chain/work` in `/model` or `/chain` and use the
 | [Troubleshooting](docs/troubleshooting.md)                 | Common problems and how to fix them                                        |
 | [Installation and updates](docs/installation.md)           | Other install sources, updates, pinning and rollback                       |
 | [Coexistence with pi-subagents](docs/coexistence.md)       | Running both extensions together                                           |
+| [Attempt hook](docs/attempt-hook.md)                       | Let a local extension check a target before dispatch                       |
 | [Security policy](SECURITY.md)                             | Reporting vulnerabilities and trust boundaries                             |
 | [Local development](docs/development.md)                   | Working on the extension                                                   |
 | [Releases](docs/releases.md) and [changelog](CHANGELOG.md) | How maintainers publish, and what changed in each version                  |
